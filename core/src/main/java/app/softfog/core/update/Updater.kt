@@ -49,6 +49,11 @@ class Updater internal constructor(private val context: Context, private val con
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val http = GitHubHttp("softfog-core/${SoftFogCore.VERSION} (${config.appName}/${config.version.name})")
     private val apk = InstalledApk(context)
+
+    /** The installed APK's native ABIs and size, for "Copy device info". */
+    internal val installedApkSummary: String
+        get() = (if (apk.abis.isEmpty()) "no native code" else apk.abis.sorted().joinToString("+")) +
+            ", ${apk.file.length()} bytes, update file ${config.apks[variant].glob}"
     private val variant by lazy { Releases.chooseVariant(config.apks, apk.abis) }
     private val notifier = UpdateNotifier(context, config)
 

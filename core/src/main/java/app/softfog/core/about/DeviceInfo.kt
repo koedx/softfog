@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import app.softfog.core.SoftFog
 import app.softfog.core.SoftFogConfig
 import app.softfog.core.SoftFogCore
 import app.softfog.core.update.UpdateChannel
@@ -22,6 +23,7 @@ internal object DeviceInfo {
             "${config.appName} ${v.name} (${v.revisionDate})" + (if (v.run > 0) ", build ${v.run}" else ", local build") +
                 (if (v.commit.isNotEmpty()) ", commit ${v.shortCommit}" else ""),
             "Package: ${context.packageName}; update channel: ${channel.label}; SoftFog core ${SoftFogCore.VERSION}",
+            "APK: ${SoftFog.updater.installedApkSummary}",
             "Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), ${Build.HARDWARE}",
             "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), security patch ${Build.VERSION.SECURITY_PATCH}",
             "ABIs: ${Build.SUPPORTED_ABIS.joinToString()}",

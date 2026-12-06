@@ -12,7 +12,7 @@ From top to bottom:
 Links open in the browser; with no app to open them, the link is copied instead and the user is told.
 
 ### Copy device info
-Puts on the clipboard: app name, version, revision date, build run, commit, package, update channel, core version; manufacturer, model, device, hardware; Android version, API level, security patch; ABIs; total and available memory, low-RAM flag; free app storage; the time copied (UTC). Android 13+ shows its own clipboard confirmation; older versions get a snackbar.
+Puts on the clipboard: app name, version, revision date, build run, commit, package, update channel, core version; the installed APK's native ABIs, size and update file pattern; manufacturer, model, device, hardware; Android version, API level, security patch; ABIs; total and available memory, low-RAM flag; free app storage; the time copied (UTC). Android 13+ shows its own clipboard confirmation; older versions get a snackbar.
 
 ## Developer options (D-003)
 - Hidden by default so typical users never see a dev channel.
