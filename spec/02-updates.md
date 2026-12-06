@@ -1,0 +1,50 @@
+# In-app updates
+
+The updater is apkdelta's method in Kotlin, moved here from tbdm 0.4.x (tbdm D-042 to D-048) so every SoftFog app updates itself the same way. Code: `core/.../update/`.
+
+## Channels
+- **Stable** (default): normal GitHub releases (not pre-releases) tagged `vX.Y.Z`.
+- **Dev**: CI's `dev-<sha7>-run<N>` pre-releases, plus stable releases. Chosen in the hidden Developer options on the About screen (`03-about-licences.md`); hiding them returns to Stable.
+- **Beta** is reserved (`vX.Y.Z-beta.N` pre-releases would fit between); such tags are ignored for now.
+- The channel is a runtime setting, kept across updates; nothing about it is built into the APK, so a promoted stable APK is the same file as the dev build it came from (D-003).
+
+## Finding a release
+- One request, `GET https://api.github.com/repos/<repo>/releases?per_page=30`, without a token, with the saved ETag as `If-None-Match`. UNVERIFIED: answers of 304 don't count against the rate limit.
+- A release is a candidate when it is not a draft, its tag is `vX.Y.Z` (and not a pre-release) or `dev-<hex>-run<N>`, and exactly one asset matches the app's APK variant (`01-config.md`) with a SHA-256 digest from GitHub. Others are skipped.
+- A stable release's version comes from its tag; a dev build's from its asset name (after the glob's prefix); its run number from the tag.
+- The candidate list (both channels) is saved, so switching channels needs no new request.
+- Unauthenticated requests are limited to 60 an hour per IP address, shared with anything else behind it. The app reads `X-RateLimit-Remaining` and `X-RateLimit-Reset` from every answer and treats them as the truth. Downloading the APK (release asset URL, range requests) is not an API call.
+
+## Ordering (D-003)
+One order for both channels: **version**, then **stable above dev builds of the same version**, then **run number**. The offer is the highest candidate in the channel that is newer than the installed build:
+- A higher version is newer; a lower one never is (no downgrade).
+- Same version, stable release: newer unless it is the installed file itself (same SHA-256). This relies on the release convention that APP_VERSION is bumped in the first commit after a stable tag, so dev builds of version X all come before stable X.
+- Same version, dev build: newer when its run number is higher, unless the installed build is that version's stable release.
+- A local build (run 0) compares by version; a dev build of the same version is never offered to it.
+- The installed APK's SHA-256 is computed only when a same-version rule needs it, once per installed file (keyed by path, size and modification time), off the main thread.
+- Switching from Dev to Stable therefore keeps the installed dev build until a stable release newer than it appears.
+
+## Silent checks and their limits
+- A silent check only looks; it never downloads or installs. If something newer exists, the app's main screen shows the update banner, and the user installs from About.
+- Limits, all kept across restarts: at least **15 minutes between silent checks**, at most **10 silent checks in any rolling hour**, and no silent check while the last answer said fewer than 15 requests remain.
+- **Check now** is always available, ignores the gap and the cap, and only stops when GitHub says the limit is used up, naming the reset time in local time.
+- Silent checks need a connection and are never an up-front gate.
+
+## Schedule
+**When the app opens** (default; limited as above), **Daily**, **Weekly**, **Never** (manual only). Daily and weekly mean at most one automatic check per day or week, made when the app opens; nothing runs in the background.
+
+## Install
+- The user starts it. Order: install permission (`canRequestPackageInstalls`; else the NeedsInstallPermission state with a button to Android's setting), free space (APK size plus 32 MiB), the busy hook (`01-config.md`), then the download.
+- Delta: the installed APK (`applicationInfo.sourceDir`) is the seed; the new APK's zip layout is read with two small range requests; unchanged entries of 64 KiB or more are copied from the seed and everything else is fetched with one range request per piece, retried up to 5 times. Bytes stream into a `PackageInstaller` session (no temp file) while a SHA-256 is computed; the session is committed only if it equals GitHub's digest, else abandoned. A delta that doesn't verify is retried once as a whole-file download. An interrupted download restarts; the session isn't resumed.
+- Redirects to the release CDN are followed by hand (HTTPS only, at most 5) so the Range header goes along.
+- The busy hook is asked again just before the commit; Busy then abandons the staged session.
+- Progress counts only bytes fetched over the network: bytes, speed, time left.
+- Android asks for confirmation on every update on Android 10 and 11; the first time it also asks to allow installs from this app.
+
+## Notifications
+- While an install runs, one notification (channel "Update progress", `softfog_update_progress`, low importance) follows it: getting ready, then "Updating <app> · 42%" with speed, time left and Cancel, then "<app> update ready" (tap to reopen Android's confirmation screen), "Android needs your OK to update <app>" (tap opens the setting) or a failure with the reason. Checks never show one.
+- Android stops the app while it replaces it and doesn't reopen it, and an app can't open its own screen from the background (Android 10+). So the new version posts "<app> updated to X (build N) · tap to open" (channel "Updates", `softfog_updates`) from a `MY_PACKAGE_REPLACED` receiver, only after an update the app started itself (a flag written just before the commit), never after an adb or apkdelta install.
+- On Android 13+ the notification permission is asked for when the user first taps Update; the update runs whether or not it is granted.
+
+## Saved state
+One JSON value in SharedPreferences `softfog_updates` (schedule, channel, Developer options shown, limiter state, ETag, candidates, last result, installed digest), written synchronously on every change. The "started by the app" flag lives in `softfog_updater`. Times are epoch milliseconds, UTC.

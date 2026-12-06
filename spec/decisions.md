@@ -1,0 +1,28 @@
+# Decisions
+
+Append-only. One entry per decision: what, why, what it supersedes. Dates are UTC.
+
+## D-001 · 2026-12-06
+What: softfog is the shared Android library of SoftFog apps: one module `core`, package `app.softfog.core` (subpackages `update`, `about`), Compose and Material 3, MIT, copyright SoftFog Studios, its own spec per the global workflow. Apps include it as a git submodule at `softfog/`, built with the app as a composite build (`app.softfog:core`); CI checks out submodules. It holds the updater (from tbdm), the About screen and the licences screen (AboutLibraries plus manual native entries). Apps pass a `SoftFogConfig` (repo, APK variants, build run, app name and icon, licence, native-library notices, busy hook). Release rules stay in apkdelta's docs, linked.
+Why: Decided in amvc D-065 (2026-12-05, confirmed by the user): every SoftFog app needs the same updater and About page, and one library avoids copying fixes between apps; a submodule needs no package publishing.
+Supersedes: nothing.
+
+## D-002 · 2026-12-06
+What: No new runtime libraries for networking, JSON or storage: the updater uses the platform's `HttpURLConnection` (redirects followed by hand so Range headers survive), `org.json`, and SharedPreferences holding one JSON value, instead of tbdm's OkHttp, kotlinx.serialization and DataStore.
+Why: User's choice (2026-12-06) of the lean option: amvc had none of those libraries, and the tablet is storage-constrained. AboutLibraries still brings kotlinx-serialization (it needs it), so only the HTTP and storage libraries are avoided.
+Supersedes: nothing.
+
+## D-003 · 2026-12-06
+What: Update channels. Stable (default; `vX.Y.Z` releases) and Dev (`dev-<sha7>-run<N>` pre-releases plus stable); Beta reserved. Dev is chosen in a hidden Developer options section on About, shown by tapping the version 7 times; hiding it returns to Stable; the update card names the channel when it isn't Stable. One order: version, then stable above dev of the same version, then run number; nothing older is offered. The channel is a runtime setting, so promoted stable APKs are the tested dev build's bytes; a same-version stable release is told apart from the installed dev build by SHA-256.
+Why: User request (2026-12-06): shipped apps install stable releases only by default, while development and troubleshooting need dev builds through the same updater; hidden like Android's own developer options so typical users aren't confused. Promotion ("build once, promote") and the version bump after a stable tag were recommended and accepted; they make one ordering rule work for both channels, like semver pre-releases (0.1.0-dev.45 before 0.1.0).
+Supersedes: tbdm's single dev-only lookup (tbdm `12-updates.md`) for the shared library.
+
+## D-004 · 2026-12-06
+What: softfog's `gradle/libs.versions.toml` holds the reference AGP and Kotlin versions; apps must use the same ones, and their CI fails with a clear message when the catalogs differ.
+Why: Accepted recommendation (2026-12-06): a composite build loads both builds' plugins, and mismatched AGP or Kotlin versions fail in confusing ways or not at all until later.
+Supersedes: nothing.
+
+## D-005 · 2026-12-06
+What: The update is announced by a banner on the app's main screen and installed from About; the busy hook is asked before the download and again before the commit, and its `installAbandoned` undoes a Ready when the update fails, is cancelled or is declined. `SoftFog.updater.active` lets apps block long work during an install.
+Why: amvc's busy rule (D-065: no install during a bench run; jobs paused at a checkpoint first) and the user's choice (2026-12-06) that paused jobs resume on their own when an update is abandoned. Asking twice covers work started during the download.
+Supersedes: tbdm's direct pause of its download service.

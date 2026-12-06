@@ -1,0 +1,15 @@
+# softfog — project instructions
+
+Principles and invariants only. Details live in `spec/`. The global workflow (spec workflow,
+versioning, timestamps, scripting and shell rules, delivery, confirming before large changes) is
+in koedx/dotfiles `docs/workflow/` and applies here; this file holds only softfog's own rules.
+
+- softfog is shared by every SoftFog app (amvc, tbdm, …). Nothing app-specific goes into `core`: an app's needs enter through `SoftFogConfig` or the `BusyHook`.
+- A change to the public API (anything an app calls or configures) gets a decision entry and names what each app must change; apps pin softfog by submodule commit, so nothing breaks until they move the pointer.
+- No new runtime dependency without asking the user: every app pays for it in APK size on a storage-constrained tablet.
+- `gradle/libs.versions.toml` holds the reference AGP and Kotlin versions; apps include softfog as a composite build and must match them (their CI checks).
+- The updater never installs anything that doesn't match the SHA-256 GitHub reports, never offers a build older than the installed one, and never downloads or installs without the user starting it.
+- Stored times are UTC; times shown to users are in the device's time zone and locale.
+- Package `app.softfog.core`, Gradle coordinates `app.softfog:core`. Identifier casing: `SoftFog` in types and display text, `softFog` for camelCase names, `softfog` where lowercase is conventional.
+- Copyright holder: SoftFog Studios. Licence: MIT.
+- Release conventions (tags, digests, promotion, version bumps) live in koedx/apkdelta `docs/design.md`; link there, don't copy.

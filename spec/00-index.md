@@ -1,0 +1,18 @@
+# softfog — spec index
+
+Spec version: 0.1.0 · Revision date: 2026-12-06
+
+The library's own version is `SoftFogCore.VERSION` (semantic) with `SoftFogCore.REVISION_DATE`; the line above is the spec's version. Each topic file states the **current design only** and is edited in place. History lives in `decisions.md` (append-only). Anything not yet confirmed is marked UNVERIFIED where stated and listed in `status.md`.
+
+| File | Topic |
+|---|---|
+| `01-config.md` | Module layout, how apps include the library, `SoftFogConfig`, the busy hook |
+| `02-updates.md` | The updater: channels, finding a release, ordering, limits, install, notifications |
+| `03-about-licences.md` | About screen, hidden Developer options, licences screen, update banner |
+| `decisions.md` | Append-only dated decision log |
+| `status.md` | UNVERIFIED claims and open questions |
+
+Release conventions shared with apkdelta (tag formats, digests, promotion, version bumps): koedx/apkdelta `docs/design.md`, Release conventions.
+
+## Versions
+- core 0.1.0 (2026-12-06): updater from tbdm 0.4.x with channels, About, licences. First user: amvc 0.0.9.

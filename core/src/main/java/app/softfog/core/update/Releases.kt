@@ -1,0 +1,124 @@
+package app.softfog.core.update
+
+import app.softfog.core.ApkVariant
+import org.json.JSONArray
+
+/** The part of GitHub's release answer the updater reads. */
+data class GhRelease(val tag: String, val draft: Boolean, val prerelease: Boolean, val assets: List<GhAsset>)
+data class GhAsset(val name: String, val size: Long, val digest: String?, val url: String)
+
+/** The installed build, as the ordering rules need it. [sha256] is computed only when a rule needs it. */
+class InstalledBuild(val version: String, val run: Int, sha256: () -> String?) {
+    val sha256: String? by lazy(sha256)
+}
+
+/**
+ * Finds the release to offer (spec 02-updates.md, D-003). One order for both channels: version
+ * first, then a stable release above dev builds of the same version, then run number. Nothing older
+ * than the installed build is ever offered.
+ */
+object Releases {
+    private val DEV_TAG = Regex("^dev-[0-9a-f]+-run(\\d+)$")
+    private val STABLE_TAG = Regex("^v(\\d+\\.\\d+\\.\\d+)$")
+    private val DIGEST = Regex("^sha256:([0-9a-f]{64})$")
+
+    fun parse(body: String): List<GhRelease> {
+        val arr = JSONArray(body)
+        return (0 until arr.length()).map { i ->
+            val r = arr.getJSONObject(i)
+            val assets = r.optJSONArray("assets") ?: JSONArray()
+            GhRelease(
+                tag = r.getString("tag_name"),
+                draft = r.optBoolean("draft", false),
+                prerelease = r.optBoolean("prerelease", false),
+                assets = (0 until assets.length()).map { j ->
+                    val a = assets.getJSONObject(j)
+                    GhAsset(a.getString("name"), a.getLong("size"), a.optString("digest").takeIf { it.isNotEmpty() && it != "null" }, a.getString("browser_download_url"))
+                },
+            )
+        }
+    }
+
+    /** Index of the variant that fits the installed APK's native ABIs (empty set: no native code). */
+    fun chooseVariant(variants: List<ApkVariant>, installedAbis: Set<String>): Int {
+        val exact = variants.indexOfFirst { it.abis != null && it.abis == installedAbis }
+        if (exact >= 0) return exact
+        val any = variants.indexOfFirst { it.abis == null }
+        return if (any >= 0) any else 0
+    }
+
+    /** True when [name] is variant [index]'s file: its glob matches and no earlier, more specific one does. */
+    fun assetMatches(name: String, variants: List<ApkVariant>, index: Int): Boolean =
+        globRegex(variants[index].glob).matches(name) && (0 until index).none { globRegex(variants[it].glob).matches(name) }
+
+    fun globRegex(glob: String): Regex =
+        Regex(glob.split('*').joinToString("[^/]*") { Regex.escape(it) })
+
+    /** "0.0.9" from "amvc-0.0.9-abc1234-armeabi-v7a.apk" with the glob "amvc-*-armeabi-v7a.apk". */
+    fun versionFromAsset(name: String, glob: String): String? {
+        val prefix = glob.substringBefore('*')
+        return Regex("^" + Regex.escape(prefix) + "(\\d+\\.\\d+\\.\\d+)(?:[-.]|$)").find(name)?.groupValues?.get(1)
+    }
+
+    /** Every installable release in a `releases` answer, for both channels. */
+    fun candidates(releases: List<GhRelease>, variants: List<ApkVariant>, index: Int): List<UpdateRelease> =
+        releases.asSequence().filter { !it.draft }.mapNotNull { r ->
+            val stableVersion = STABLE_TAG.matchEntire(r.tag)?.groupValues?.get(1)?.takeIf { !r.prerelease }
+            val run = DEV_TAG.matchEntire(r.tag)?.groupValues?.get(1)?.toIntOrNull()
+            if (stableVersion == null && run == null) return@mapNotNull null
+            val asset = r.assets.singleOrNull { assetMatches(it.name, variants, index) } ?: return@mapNotNull null
+            val sha = DIGEST.matchEntire(asset.digest ?: "")?.groupValues?.get(1) ?: return@mapNotNull null
+            UpdateRelease(
+                tag = r.tag,
+                stable = stableVersion != null,
+                run = run ?: 0,
+                version = stableVersion ?: versionFromAsset(asset.name, variants[index].glob),
+                name = asset.name, size = asset.size, sha256 = sha, url = asset.url,
+            )
+        }.toList()
+
+    /** Release order: version, then stable above dev, then run number. Releases without a version sort lowest. */
+    val ORDER: Comparator<UpdateRelease> = Comparator { a, b ->
+        val v = compareVersions(a.version ?: "0", b.version ?: "0")
+        when {
+            v != 0 -> v
+            a.stable != b.stable -> if (a.stable) 1 else -1
+            else -> a.run.compareTo(b.run)
+        }
+    }
+
+    fun inChannel(all: List<UpdateRelease>, channel: UpdateChannel) =
+        if (channel == UpdateChannel.Stable) all.filter { it.stable } else all
+
+    /** The newest release in [channel], newer or not; for "you're up to date" lines. */
+    fun newest(all: List<UpdateRelease>, channel: UpdateChannel): UpdateRelease? = inChannel(all, channel).maxWithOrNull(ORDER)
+
+    /** The release to offer in [channel], or null when the installed build is as new as any. */
+    fun pick(all: List<UpdateRelease>, channel: UpdateChannel, installed: InstalledBuild): UpdateRelease? {
+        val installedIsStable = { all.any { it.stable && it.version == installed.version && it.sha256 == installed.sha256 } }
+        return inChannel(all, channel).filter { isNewer(it, installed, installedIsStable) }.maxWithOrNull(ORDER)
+    }
+
+    fun isNewer(rel: UpdateRelease, installed: InstalledBuild, installedIsStable: () -> Boolean): Boolean {
+        val version = rel.version
+            // A dev build whose asset name lacks a version can still be ordered by run number.
+            ?: return !rel.stable && installed.run > 0 && rel.run > installed.run
+        val c = compareVersions(version, installed.version)
+        if (c != 0) return c > 0
+        // Same version. A stable release is newer than the dev builds before it (the version is
+        // bumped right after a stable release), unless it is the very build installed.
+        if (rel.stable) return installed.sha256.let { it != null && it != rel.sha256 }
+        // A dev build of the same version: by run number, and never above the stable release itself.
+        return installed.run > 0 && rel.run > installed.run && !installedIsStable()
+    }
+
+    fun compareVersions(a: String, b: String): Int {
+        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
+            if (d != 0) return d
+        }
+        return 0
+    }
+}

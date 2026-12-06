@@ -1,0 +1,30 @@
+# About, Developer options and licences
+
+## About screen (`AboutScreen(onBack, onLicenses, showSchedule)`)
+From top to bottom:
+- Header: app icon and name; "Version 0.0.9 · 2026-12-06" (APP_VERSION and REVISION_DATE together); "Build 52 · commit abc1234" or "Local build". Tapping this block is the Developer options gesture.
+- Update card: the channel when it isn't Stable; what is new, or the newest release in the channel and "You're up to date"; the last check's result in local time; progress and every state of a running check or install; **Check now**, **Update to …**, **Cancel**; GitHub's remaining requests and reset time.
+- Automatic update checks (the schedule), while the app has no Settings screen.
+- Developer options, when shown.
+- Source code link, this build's commit link, the app's licence (tap: full text from assets), **Open-source licences**, **Copy device info**.
+- "SoftFog core 0.1.0".
+
+Links open in the browser; with no app to open them, the link is copied instead and the user is told.
+
+### Copy device info
+Puts on the clipboard: app name, version, revision date, build run, commit, package, update channel, core version; manufacturer, model, device, hardware; Android version, API level, security patch; ABIs; total and available memory, low-RAM flag; free app storage; the time copied (UTC). Android 13+ shows its own clipboard confirmation; older versions get a snackbar.
+
+## Developer options (D-003)
+- Hidden by default so typical users never see a dev channel.
+- Shown by tapping the version block 7 times, taps at most 3 s apart; from the 4th tap a snackbar counts down ("3 more taps to show developer options"), as Android's "Build number" does. Once shown: "Developer options are already shown".
+- The section holds the update channel (Stable or Dev, with a note that Dev builds are untested and that returning to Stable never downgrades) and **Hide developer options**, which also returns to Stable.
+- Its controls are disabled while an install is under way.
+- The state is saved with the updater's and survives updates.
+
+## Licences screen (`LicensesScreen(onBack)`)
+- "This app": name, SPDX id, copyright holder; tap for the full text.
+- "Native libraries": each `NativeLib` with version, SPDX id and URL; tap for its licence texts from assets, one after another. Then the notice file, if any.
+- "Libraries": the Maven libraries AboutLibraries collected from the app's dependencies at build time (`R.raw.aboutlibraries`), with their licences.
+
+## Update banner (`UpdateBanner(onOpen)`)
+On the app's main screen: "Update available: v0.1.0" (or "0.0.10 · build 53" on the Dev channel) with **View**, which opens About. Nothing is shown when there is no update.

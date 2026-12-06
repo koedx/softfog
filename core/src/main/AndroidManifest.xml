@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into every app that uses softfog core (spec 02-updates.md). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Release checks and the update download. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Installing the update; Android asks the user once to allow it for this app. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Update progress and "updated" notifications (asked for at the first install, Android 13+). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- PackageInstaller's answer and the progress notification's Cancel. -->
+        <receiver
+            android:name="app.softfog.core.update.InstallResultReceiver"
+            android:exported="false" />
+
+        <!-- After an in-app update: tells the user the app was updated and offers to open it. -->
+        <receiver
+            android:name="app.softfog.core.update.UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

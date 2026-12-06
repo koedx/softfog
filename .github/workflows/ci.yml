@@ -1,0 +1,49 @@
+name: CI
+
+# Unit tests and lint for core, and a release build of the sample app (R8, resource shrinking,
+# AboutLibraries' plugin, manifest merge), so a broken library shows here before an app moves
+# its submodule pointer.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["spec/**", "**/*.md"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Test, lint and build
+        run: ./gradlew --no-daemon :core:testDebugUnitTest :core:lintDebug :sample:lintDebug :sample:assembleRelease
+
+      - name: Unit test summary
+        if: always()
+        run: |
+          {
+            echo "### Unit tests"
+            echo
+            echo "| Class | Tests | Skipped | Failed |"
+            echo "|---|---:|---:|---:|"
+            for f in core/build/test-results/testDebugUnitTest/*.xml; do
+              sed -nE '0,/<testsuite /s/.*<testsuite name="([^"]+)" tests="([0-9]+)" skipped="([0-9]+)" failures="([0-9]+)" errors="([0-9]+)".*/| \1 | \2 | \3 | \4+\5 |/p' "$f"
+            done
+            echo
+            echo "Sample release APK: $(stat -c%s sample/build/outputs/apk/release/sample-release.apk 2>/dev/null || echo '?') bytes"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

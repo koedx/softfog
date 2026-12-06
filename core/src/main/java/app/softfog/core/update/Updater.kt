@@ -1,0 +1,379 @@
+package app.softfog.core.update
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.util.Log
+import app.softfog.core.SoftFogConfig
+import app.softfog.core.SoftFogCore
+import app.softfog.core.util.LocalTime
+import app.softfog.core.util.SpeedMeter
+import app.softfog.core.util.formatBytes
+import app.softfog.core.util.roundedEta
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.security.MessageDigest
+
+/** The release to offer in the chosen channel, and the newest one there, newer or not. */
+data class Offer(val available: UpdateRelease?, val newest: UpdateRelease?)
+
+/**
+ * Looks for newer builds on GitHub and updates the app in place (spec 02-updates.md).
+ * Checks are rate limited ([CheckLimits]); the update is rebuilt from the installed APK plus the
+ * changed byte ranges ([DeltaPlanner]), streamed into a PackageInstaller session and verified
+ * against the release's SHA-256 before it is committed. The app's [app.softfog.core.update.BusyHook]
+ * is asked before the download and again before the commit.
+ */
+class Updater internal constructor(private val context: Context, private val config: SoftFogConfig) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val http = GitHubHttp("softfog-core/${SoftFogCore.VERSION} (${config.appName}/${config.version.name})")
+    private val apk = InstalledApk(context)
+    private val variant by lazy { Releases.chooseVariant(config.apks, apk.abis) }
+    private val notifier = UpdateNotifier(context, config)
+
+    val store = UpdateStore(context)
+    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
+
+    /** True while an install is under way; the app should not start long work then. */
+    val active: StateFlow<Boolean> = _state.map { it.active }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** What to offer in the chosen channel. Computed off the main thread (it may hash the installed APK once). */
+    val offer: StateFlow<Offer> = store.data
+        .map { d -> Offer(Releases.pick(d.releases, d.channel, installedBuild()), Releases.newest(d.releases, d.channel)) }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, Offer(null, null))
+
+    private var job: Job? = null
+    /** The busy hook said Ready for the install in progress, so a failure must undo it. */
+    @Volatile private var prepared = false
+    /** From the start of an install until it ends: only then does the state show in the shade. */
+    @Volatile private var installing = false
+
+    init {
+        scope.launch {
+            _state.collect { s ->
+                if (!installing) return@collect
+                if (s is UpdateState.Idle || s is UpdateState.Checking) { notifier.clear(); installing = false } else notifier.show(s)
+                if (s is UpdateState.Failed || s == UpdateState.NeedsInstallPermission) installing = false
+            }
+        }
+    }
+
+    private val busyNow get() = job?.isActive == true
+
+    /** Automatic check, within the limits and the chosen schedule. Call on a real start of the app, not on rotation. */
+    fun checkOnOpen() = launch { check(silent = true) }
+
+    /** The "Check now" button: always allowed unless GitHub's limit is used up. */
+    fun checkNow() = launch { check(silent = false) }
+
+    fun install(release: UpdateRelease) = launch { doInstall(release) }
+
+    fun cancel() { job?.cancel() }
+
+    fun setSchedule(schedule: UpdateSchedule) = scope.launch { store.update { it.copy(schedule = schedule) } }
+
+    fun setChannel(channel: UpdateChannel) = scope.launch { store.update { it.copy(channel = channel) } }
+
+    /** Shows the Developer options section (D-003). */
+    fun showDevOptions() = scope.launch { store.update { it.copy(devOptions = true) } }
+
+    /** Hides Developer options again and returns to the Stable channel. */
+    fun hideDevOptions() = scope.launch { store.update { it.copy(devOptions = false, channel = UpdateChannel.Stable) } }
+
+    fun dismissFailure() {
+        if (_state.value is UpdateState.Failed || _state.value == UpdateState.NeedsInstallPermission) _state.value = UpdateState.Idle
+    }
+
+    /** Android's confirmation screen was started; the notification can reopen it. */
+    internal fun confirmation(intent: Intent) = notifier.confirmation(intent)
+
+    private fun launch(block: suspend () -> Unit) {
+        if (busyNow) return
+        job = scope.launch { block() }
+    }
+
+    private suspend fun installedBuild(): InstalledBuild = withContext(Dispatchers.IO) {
+        InstalledBuild(config.version.name, config.version.run) { installedDigest() }
+    }
+
+    /** The installed APK's SHA-256, hashed once per installed file and remembered. */
+    private fun installedDigest(): String? {
+        val key = apk.digestKey
+        val d = store.current()
+        if (d.installedDigestKey == key && d.installedDigest != null) return d.installedDigest
+        val sha = apk.sha256() ?: return null
+        scope.launch { store.update { it.copy(installedDigestKey = key, installedDigest = sha) } }
+        return sha
+    }
+
+    // ---- checking
+
+    private suspend fun check(silent: Boolean) {
+        val now = System.currentTimeMillis()
+        val d = store.current()
+        val gate = if (silent) CheckLimits.silent(now, d.limits, d.schedule) else CheckLimits.manual(now, d.limits)
+        if (gate is Gate.Wait) {
+            // A silent check that isn't due stays quiet; a manual one explains itself.
+            if (!silent) _state.value = UpdateState.Failed("${gate.why}. Try again after ${stamp(gate.untilMs)}.")
+            return
+        }
+        Log.i(TAG, "Check (${if (silent) "silent" else "manual"}) starting")
+        _state.value = UpdateState.Checking
+        store.update { it.copy(limits = CheckLimits.recordRequest(now, it.limits, silent)) }
+        try {
+            val r = http.releases(config.repo, d.etag)
+            val done = System.currentTimeMillis()
+            when (r.code) {
+                200, 304 -> {
+                    val releases = if (r.code == 200) Releases.candidates(Releases.parse(r.body ?: "[]"), config.apks, variant) else d.releases
+                    val channel = store.current().channel
+                    val picked = Releases.pick(releases, channel, installedBuild())
+                    val newest = Releases.newest(releases, channel)
+                    val result = when {
+                        picked != null -> "Checked ${stamp(done)}: ${picked.label} is available"
+                        newest == null -> "Checked ${stamp(done)}: no ${channel.label.lowercase()} release found"
+                        else -> "Checked ${stamp(done)}: up to date"
+                    }
+                    store.update {
+                        it.copy(
+                            limits = CheckLimits.recordAnswer(done, it.limits, r.remaining, r.resetAtSec, ok = true),
+                            etag = if (r.code == 200) r.etag else it.etag,
+                            releases = releases,
+                            lastResult = result,
+                        )
+                    }
+                    Log.i(TAG, result)
+                    _state.value = UpdateState.Idle
+                }
+                else -> {
+                    val limited = r.code == 403 || r.code == 429
+                    val msg = if (limited) "GitHub refused the check (request limit?)" else "GitHub answered HTTP ${r.code}"
+                    store.update {
+                        it.copy(limits = CheckLimits.recordAnswer(done, it.limits, r.remaining, r.resetAtSec, ok = false), lastResult = "Checked ${stamp(done)}: $msg")
+                    }
+                    _state.value = if (silent) UpdateState.Idle
+                    else UpdateState.Failed(msg + if (limited && r.resetAtSec != null) "; resets ${stamp(r.resetAtSec * 1000)}" else "")
+                }
+            }
+        } catch (e: CancellationException) {
+            _state.value = UpdateState.Idle
+            throw e
+        } catch (e: Exception) {
+            val msg = if (e is IOException) "No connection to GitHub (${e.message ?: e.javaClass.simpleName})"
+            else "Couldn't read GitHub's answer (${e.message ?: e.javaClass.simpleName})"
+            Log.w(TAG, msg, e)
+            store.update { it.copy(lastResult = "Checked ${stamp(System.currentTimeMillis())}: $msg") }
+            _state.value = if (silent) UpdateState.Idle else UpdateState.Failed(msg)
+        }
+    }
+
+    // ---- installing
+
+    private suspend fun doInstall(rel: UpdateRelease) {
+        installing = true
+        Log.i(TAG, "Install of ${rel.tag} (${rel.size} bytes) requested")
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            _state.value = UpdateState.NeedsInstallPermission
+            return
+        }
+        val free = runCatching { StatFs(Environment.getDataDirectory().path).availableBytes }.getOrNull()
+        if (free != null && free < rel.size + MARGIN) {
+            _state.value = UpdateState.Failed("Not enough free space: the update needs about ${formatBytes(rel.size + MARGIN)} and ${formatBytes(free)} is free.")
+            return
+        }
+        try {
+            // The app is stopped while Android replaces it, so its work must be safe first.
+            if (!askApp()) return
+            _state.value = UpdateState.Downloading(0, rel.size, 0, null, "Planning the update")
+            val plan = try {
+                RandomAccessFile(apk.file, "r").use { seed ->
+                    DeltaPlanner.plan(DeltaPlanner.parseZip(RemoteSource(rel)), DeltaPlanner.parseZip(FileSource(seed)), rel.size)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "Delta planning failed; falling back to the whole APK", e)
+                null
+            }
+            var attempt = plan ?: DeltaPlanner.full(rel.size)
+            var note = if (plan != null) "Fetching only what changed" else "Downloading the whole APK (the delta couldn't be planned)"
+            while (true) {
+                val id = try {
+                    Log.i(TAG, "Staging: $note; fetching ${DeltaPlanner.fetchBytes(attempt)} of ${rel.size} bytes")
+                    stage(rel, attempt, note)
+                } catch (e: UpdateException) {
+                    // A delta that doesn't verify falls back to the whole file once; then it is a real failure.
+                    if (attempt.any { it.kind == SegmentKind.Copy }) {
+                        attempt = DeltaPlanner.full(rel.size)
+                        note = "The rebuilt APK didn't verify (${e.message}); downloading the whole APK"
+                        continue
+                    } else throw e
+                }
+                // Asked again: the app may have started work during the download.
+                if (!askApp()) {
+                    runCatching { context.packageManager.packageInstaller.abandonSession(id) }
+                    return
+                }
+                UpdatedReceiver.markPending(context)
+                commit(id)
+                _state.value = UpdateState.Installing
+                return
+            }
+        } catch (e: CancellationException) {
+            abandoned("Update cancelled; nothing was installed.")
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Install failed", e)
+            abandoned("Update failed: ${e.message ?: e.javaClass.simpleName}. Nothing was installed.")
+        }
+    }
+
+    /** Asks the app's busy hook; on Busy the update stops with the app's reason. */
+    private suspend fun askApp(): Boolean {
+        _state.value = UpdateState.Preparing
+        return when (val r = config.busy.prepareForInstall()) {
+            Readiness.Ready -> { prepared = true; true }
+            is Readiness.Busy -> {
+                abandoned("Can't update right now: ${r.reason}. Try again when it has finished.")
+                false
+            }
+        }
+    }
+
+    private fun abandoned(message: String) {
+        UpdatedReceiver.clearPending(context)
+        if (prepared) { prepared = false; runCatching { config.busy.installAbandoned() } }
+        _state.value = UpdateState.Failed(message)
+    }
+
+    /** Writes the new APK into a PackageInstaller session and checks its SHA-256. Returns the session id. */
+    private suspend fun stage(rel: UpdateRelease, plan: List<Segment>, note: String): Int = withContext(Dispatchers.IO) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(rel.size)
+        }
+        val id = installer.createSession(params)
+        val session = installer.openSession(id)
+        try {
+            val md = MessageDigest.getInstance("SHA-256")
+            val meter = SpeedMeter()
+            val fetchTotal = DeltaPlanner.fetchBytes(plan)
+            var fetched = 0L
+            var written = 0L
+            var lastUi = 0L
+            fun progress(force: Boolean = false) {
+                val t = System.nanoTime()
+                if (!force && t - lastUi < UI_INTERVAL_NS) return
+                lastUi = t
+                val speed = meter.sample(fetched)
+                _state.value = UpdateState.Downloading(fetched, fetchTotal, speed, if (speed > 0) roundedEta((fetchTotal - fetched) / speed) else null, note)
+            }
+            session.openWrite("base.apk", 0, rel.size).use { out ->
+                RandomAccessFile(apk.file, "r").use { seed ->
+                    val buf = ByteArray(BUFFER)
+                    for (seg in plan) {
+                        if (seg.kind == SegmentKind.Copy) {
+                            seed.seek(seg.seedOff)
+                            var left = seg.length
+                            while (left > 0) {
+                                currentCoroutineContext().ensureActive()
+                                val n = seed.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                                if (n < 0) throw UpdateException("The installed APK ended early")
+                                out.write(buf, 0, n); md.update(buf, 0, n)
+                                left -= n; written += n
+                            }
+                        } else {
+                            var pos = seg.start
+                            var attempts = 0
+                            while (pos < seg.end) {
+                                try {
+                                    http.range(rel.url, pos, seg.end) { bytes, n ->
+                                        out.write(bytes, 0, n); md.update(bytes, 0, n)
+                                        pos += n; written += n; fetched += n
+                                        progress()
+                                    }
+                                } catch (e: IOException) {
+                                    if (++attempts >= TRIES) throw UpdateException("Network failure at byte $pos: ${e.message}", e)
+                                    delay(2_000L * attempts)
+                                }
+                            }
+                        }
+                    }
+                }
+                progress(force = true)
+                if (written != rel.size) throw UpdateException("wrote $written of ${rel.size} bytes")
+                val hex = md.digest().joinToString("") { "%02x".format(it) }
+                if (hex != rel.sha256) throw UpdateException("checksum differs from GitHub's")
+                session.fsync(out)
+            }
+            id
+        } catch (e: Throwable) {
+            runCatching { session.abandon() }
+            throw e
+        } finally {
+            session.close()
+        }
+    }
+
+    private fun commit(sessionId: Int) {
+        val intent = Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+        val pi = PendingIntent.getBroadcast(context, sessionId, intent, flags)
+        context.packageManager.packageInstaller.openSession(sessionId).use { it.commit(pi.intentSender) }
+    }
+
+    /** Called by [InstallResultReceiver] when Android reports the install failed or was declined. */
+    internal fun installFailed(message: String) {
+        Log.i(TAG, "Installer reported a failure: $message")
+        abandoned(message)
+    }
+
+    /** Small reads (zip structure) of the release asset; blocking, called on the IO dispatcher. */
+    private inner class RemoteSource(private val rel: UpdateRelease) : ByteSource {
+        override val size get() = rel.size
+        override fun read(start: Long, length: Int): ByteArray = http.rangeBytes(rel.url, start, length)
+    }
+
+    private class FileSource(private val f: RandomAccessFile) : ByteSource {
+        override val size get() = f.length()
+        override fun read(start: Long, length: Int): ByteArray {
+            val b = ByteArray(length)
+            f.seek(start); f.readFully(b)
+            return b
+        }
+    }
+
+    /** For sentences the user reads: local time. */
+    private fun stamp(ms: Long) = LocalTime.dateTime(ms)
+
+    private companion object {
+        const val TAG = "SoftFogUpdate"
+        const val BUFFER = 64 * 1024
+        const val MARGIN = 32L * 1024 * 1024
+        const val TRIES = 5
+        const val UI_INTERVAL_NS = 250_000_000L
+    }
+}

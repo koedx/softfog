@@ -1,0 +1,156 @@
+package app.softfog.core.update.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.softfog.core.SoftFog
+import app.softfog.core.update.CheckLimits
+import app.softfog.core.update.UpdateChannel
+import app.softfog.core.update.UpdateRelease
+import app.softfog.core.update.UpdateState
+import app.softfog.core.util.LocalTime
+import app.softfog.core.util.formatBytes
+import app.softfog.core.util.formatDuration
+
+/**
+ * The update card on the About screen (spec 03-about-licences.md): what is new, the check and the
+ * install with its progress, and GitHub's remaining requests. Never silent: every state is shown.
+ */
+@Composable
+fun UpdateCard(modifier: Modifier = Modifier) {
+    val updater = SoftFog.updater
+    val context = LocalContext.current
+    val data by updater.store.data.collectAsStateWithLifecycle()
+    val state by updater.state.collectAsStateWithLifecycle()
+    val offer by updater.offer.collectAsStateWithLifecycle()
+    val busy = state is UpdateState.Checking || state.active
+    var pendingInstall by remember { mutableStateOf<UpdateRelease?>(null) }
+    // Android 13+ asks for the notification permission at the first install; the update runs either way.
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        pendingInstall?.let(updater::install); pendingInstall = null
+    }
+    fun install(rel: UpdateRelease) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingInstall = rel
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else updater.install(rel)
+    }
+
+    Card(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Updates", style = MaterialTheme.typography.titleMedium)
+            if (data.channel != UpdateChannel.Stable) {
+                Text("Channel: ${data.channel.label} (development builds)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
+            }
+            val available = offer.available
+            val newest = offer.newest
+            Text(
+                when {
+                    available != null -> "New: ${available.label} · ${formatBytes(available.size)}"
+                    newest != null -> "Newest ${data.channel.label.lowercase()} release: ${newest.label}. You're up to date."
+                    else -> "No check has found a ${data.channel.label.lowercase()} release yet."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            data.lastResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+            when (val s = state) {
+                UpdateState.Checking -> { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Checking GitHub…", style = MaterialTheme.typography.bodySmall) }
+                UpdateState.Preparing -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Getting ready: waiting for work in progress to reach a safe point…", style = MaterialTheme.typography.bodySmall)
+                }
+                is UpdateState.Downloading -> {
+                    LinearProgressIndicator(progress = { if (s.total > 0) (s.done.toFloat() / s.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
+                    Text(s.note, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "${formatBytes(s.done)} of ${formatBytes(s.total)} to fetch" +
+                            (if (s.bytesPerSecond > 0) " · ${formatBytes(s.bytesPerSecond)}/s" else "") +
+                            (s.etaSeconds?.let { " · ${formatDuration(it)} left" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                UpdateState.Installing -> Text("Waiting for Android's confirmation. Allow the update when it asks; the app then restarts.", style = MaterialTheme.typography.bodySmall)
+                UpdateState.NeedsInstallPermission -> {
+                    Text("Android needs your OK once to let ${SoftFog.config.appName} install updates.", color = MaterialTheme.colorScheme.error)
+                    Button(onClick = {
+                        updater.dismissFailure()
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()))
+                    }) { Text("Open the Android setting") }
+                    Text("Turn on \"Allow from this source\", press back, then tap Update again.", style = MaterialTheme.typography.bodySmall)
+                }
+                is UpdateState.Failed -> {
+                    Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = updater::dismissFailure) { Text("Dismiss") }
+                }
+                UpdateState.Idle -> Unit
+            }
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = updater::checkNow, enabled = !busy) { Text("Check now") }
+                available?.let { rel -> Button(onClick = { install(rel) }, enabled = !busy) { Text("Update to ${rel.label}") } }
+                if (state is UpdateState.Downloading || state is UpdateState.Preparing) OutlinedButton(onClick = updater::cancel) { Text("Cancel") }
+            }
+            Text(
+                "The update is rebuilt from the installed app plus only what changed, and checked against GitHub's SHA-256 before Android installs it.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val l = data.limits
+            Text(
+                "GitHub requests left: ${l.remaining ?: "not known yet"}" + (l.resetAtSec?.let { " · window resets ${LocalTime.dateTime(it * 1000)}" } ?: ""),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The schedule of automatic checks: on the About screen until the app has Settings, then in Settings. */
+@Composable
+fun UpdateScheduleSetting(modifier: Modifier = Modifier) {
+    val updater = SoftFog.updater
+    val data by updater.store.data.collectAsStateWithLifecycle()
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Automatic update checks", style = MaterialTheme.typography.titleSmall)
+        RadioList(
+            options = app.softfog.core.update.UpdateSchedule.entries,
+            selected = data.schedule,
+            label = { it.label },
+            onSelect = { updater.setSchedule(it) },
+        )
+        Text(
+            "Automatic checks only look and tell you; they never download or install. They keep at least ${CheckLimits.MIN_GAP_MS / 60_000} minutes " +
+                "apart, run at most ${CheckLimits.MAX_PER_HOUR} an hour, and stop when GitHub reports fewer than ${CheckLimits.RESERVE} requests left " +
+                "(GitHub allows 60 an hour per network address). \"Check now\" always works until GitHub's limit is used up.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

@@ -1,0 +1,88 @@
+package app.softfog.core.update
+
+/** Which releases the updater offers (spec 02-updates.md, D-003). Beta is reserved. */
+enum class UpdateChannel(val label: String) {
+    /** Normal GitHub releases tagged vX.Y.Z: the default for everyone. */
+    Stable("Stable"),
+    /** CI's dev-<sha7>-run<N> pre-releases, plus stable releases. Chosen in Developer options. */
+    Dev("Dev");
+
+    companion object {
+        fun of(name: String?) = entries.firstOrNull { it.name == name } ?: Stable
+    }
+}
+
+/** How often the app looks for updates by itself (spec 02-updates.md). */
+enum class UpdateSchedule(val label: String, val minIntervalMs: Long?) {
+    OnOpen("When the app opens", 0),
+    Daily("Daily (when the app opens)", 24L * 3_600_000),
+    Weekly("Weekly (when the app opens)", 7L * 24 * 3_600_000),
+    Never("Never (manual only)", null);
+
+    companion object {
+        fun of(name: String?) = entries.firstOrNull { it.name == name } ?: OnOpen
+    }
+}
+
+/** A release the updater can install: its APK, size and the SHA-256 GitHub reports for it. */
+data class UpdateRelease(
+    val tag: String,
+    /** A vX.Y.Z release; false for a dev pre-release. */
+    val stable: Boolean,
+    /** The dev build's CI run number; 0 for stable releases (their tag doesn't carry it). */
+    val run: Int,
+    /** "0.0.9": from a stable tag, or from a dev asset's name; null when the name doesn't say. */
+    val version: String?,
+    val name: String,
+    val size: Long,
+    val sha256: String,
+    val url: String,
+) {
+    /** "v0.1.0" for a stable release, "0.0.9 · build 53" for a dev build. */
+    val label: String get() = if (stable) "v$version" else "${version ?: "?"} · build $run"
+}
+
+/** What the app answers when the updater asks whether it may be replaced now. */
+sealed interface Readiness {
+    data object Ready : Readiness
+    /** Not now; [reason] is shown to the user ("A benchmark is running"). */
+    data class Busy(val reason: String) : Readiness
+}
+
+/**
+ * The app's say before an install (spec 01-config.md). Android stops the app while it replaces
+ * it, so work in progress must be safe first. [prepareForInstall] is called before the download
+ * starts and again just before the install is committed; it may suspend, for example while a job
+ * reaches a checkpoint, and must be safe to call twice. [installAbandoned] undoes what it did when
+ * the update fails, is cancelled or is declined.
+ */
+interface BusyHook {
+    suspend fun prepareForInstall(): Readiness
+    fun installAbandoned() {}
+
+    companion object {
+        val None: BusyHook = object : BusyHook {
+            override suspend fun prepareForInstall(): Readiness = Readiness.Ready
+        }
+    }
+}
+
+/** What the updater is doing now. */
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    /** Asking the app whether it may be replaced (the busy hook may be pausing work). */
+    data object Preparing : UpdateState
+    /** [done] of [total] counts only bytes that cross the network; copied parts of the installed APK are free. */
+    data class Downloading(val done: Long, val total: Long, val bytesPerSecond: Long, val etaSeconds: Long?, val note: String) : UpdateState
+    /** Committed; Android shows its own confirmation, then replaces the app. */
+    data object Installing : UpdateState
+    data object NeedsInstallPermission : UpdateState
+    data class Failed(val message: String) : UpdateState
+
+    /** An install is under way: the app should not start long work. */
+    val active: Boolean get() = this is Preparing || this is Downloading || this is Installing
+}
+
+/** A problem with an update that the user should read (never silent). */
+class UpdateException(message: String, cause: Throwable? = null) : Exception(message, cause)
