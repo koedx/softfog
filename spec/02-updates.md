@@ -48,3 +48,9 @@ One order for both channels: **version**, then **stable above dev builds of the 
 
 ## Saved state
 One JSON value in SharedPreferences `softfog_updates` (schedule, channel, Developer options shown, limiter state, ETag, candidates, last result, installed digest), written synchronously on every change. The "started by the app" flag lives in `softfog_updater`. Times are epoch milliseconds, UTC.
+
+## First update after an app gains INTERNET (Android 10)
+An app that gains the INTERNET permission through an update (amvc 0.0.8 to 0.0.9) can keep a stale per-app network permission in the system's network daemon, so `socket()` fails with EPERM ("no connection to GitHub: socket failed: EPERM") although `dumpsys package` shows `INTERNET: granted=true`. Either of these clears it:
+- Reboot (rebuilds the table at boot).
+- Uninstall and reinstall (saved state is lost; back it up first).
+Affects only an update that adds INTERNET, once; a fresh install is unaffected. Not seen on Android 12 and later. Prefer the reinstall where a reboot costs something (the dev tablet loses adb and Shizuku access on reboot).

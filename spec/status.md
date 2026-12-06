@@ -8,6 +8,7 @@ Spec version 0.1.0 · Revision date 2026-12-06. core 0.1.0 is built: updater wit
 - The delta, digest check, install and "updated" notification work end to end from the library (they did in tbdm 0.4.x). Test: amvc 0.0.9 → next build on the tablet.
 - A composite build with equal AGP and Kotlin versions in app and library builds cleanly in the app's CI. Test: amvc 0.0.9 CI.
 - AboutLibraries' list survives R8 and resource shrinking in the app (it does in the sample: `raw/aboutlibraries` kept under an obfuscated path).
+- Whether `pm uninstall -k` (keeps app data) followed by a reinstall also clears the EPERM above, so settings survive without a backup. Test: next time an update adds INTERNET, or reproduce with a build that drops and re-adds it.
 
 ## Open questions
 - Whether to add Beta (`vX.Y.Z-beta.N`) once an app has outside testers.
