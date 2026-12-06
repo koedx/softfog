@@ -18,7 +18,7 @@ Puts on the clipboard: app name, version, revision date, build run, commit, pack
 - Hidden by default so typical users never see a dev channel.
 - Shown by tapping the version block 7 times, taps at most 3 s apart; from the 4th tap a snackbar counts down ("3 more taps to show developer options"), as Android's "Build number" does. Once shown: "Developer options are already shown".
 - The section holds the update channel (Stable or Dev, with a note that Dev builds are untested and that returning to Stable never downgrades) and **Hide developer options**, which also returns to Stable.
-- Its controls are disabled while an install is under way.
+- The card uses the secondary container colour (a muted tint of the app's seed hue), set apart from the other cards without a new hue; its controls are disabled while an install is under way.
 - The state is saved with the updater's and survives updates.
 
 ## Licences screen (`LicensesScreen(onBack)`)

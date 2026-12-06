@@ -17,14 +17,17 @@ import app.softfog.core.update.UpdateChannel
 import app.softfog.core.update.UpdateData
 import app.softfog.core.update.ui.RadioList
 
-/** The hidden Developer options section (D-003): the update channel, and a way to hide the section again. */
+/**
+ * The hidden Developer options section (D-003): the update channel, and a way to hide the section again.
+ * Set apart by the secondary container colour, a muted tint of the app's own hue, not a new one.
+ */
 @Composable
 internal fun DevOptionsCard(data: UpdateData, enabled: Boolean, modifier: Modifier = Modifier) {
     val updater = SoftFog.updater
-    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Developer options", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
-            Text("Update channel", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
+            Text("Developer options", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            Text("Update channel", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             RadioList(
                 options = UpdateChannel.entries,
                 selected = data.channel,
@@ -35,12 +38,12 @@ internal fun DevOptionsCard(data: UpdateData, enabled: Boolean, modifier: Modifi
             Text(
                 "Dev builds are untested development versions, for testing and troubleshooting. Switching back to Stable " +
                     "never installs an older build: you move to Stable with the first stable release newer than this one.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             OutlinedButton(onClick = { updater.hideDevOptions() }, enabled = enabled) { Text("Hide developer options") }
             Text(
                 "Hiding them also switches back to the Stable channel. Tap the version 7 times to show them again.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
         }
     }

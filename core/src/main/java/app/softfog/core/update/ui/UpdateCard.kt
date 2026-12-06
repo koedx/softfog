@@ -69,7 +69,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Updates", style = MaterialTheme.typography.titleMedium)
             if (data.channel != UpdateChannel.Stable) {
-                Text("Channel: ${data.channel.label} (development builds)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
+                Text("Channel: ${data.channel.label} (development builds)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
             val available = offer.available
             val newest = offer.newest
