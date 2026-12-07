@@ -37,9 +37,14 @@ data class UpdateRelease(
     val size: Long,
     val sha256: String,
     val url: String,
+    /** The release's notes from GitHub (Markdown, capped); null when it has none or they were already seen. */
+    val notes: String? = null,
 ) {
     /** "v0.1.0" for a stable release, "0.0.9 · build 53" for a dev build. */
     val label: String get() = if (stable) "v$version" else "${version ?: "?"} · build $run"
+
+    /** The short commit hash in a dev build's tag (dev-<sha7>-run<N>); null for stable releases. */
+    val commit: String? get() = if (stable) null else Regex("^dev-([0-9a-f]+)-run\\d+$").matchEntire(tag)?.groupValues?.get(1)
 }
 
 /** What the app answers when the updater asks whether it may be replaced now. */

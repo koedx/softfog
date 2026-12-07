@@ -14,6 +14,7 @@ The updater is apkdelta's method in Kotlin, moved here from tbdm 0.4.x (tbdm D-0
 - A stable release's version comes from its tag; a dev build's from its asset name (after the glob's prefix); its run number from the tag.
 - The candidate list (both channels) is saved, so switching channels needs no new request.
 - Unauthenticated requests are limited to 60 an hour per IP address, shared with anything else behind it. The app reads `X-RateLimit-Remaining` and `X-RateLimit-Reset` from every answer and treats them as the truth. Downloading the APK (release asset URL, range requests) is not an API call.
+- Each release's body is kept as its notes (cut at `<!-- softfog-notes-end -->`, at most 6000 characters), only for releases newer than the installed build; `04-changelog.md` covers how they are written and shown.
 
 ## Ordering (D-003)
 One order for both channels: **version**, then **stable above dev builds of the same version**, then **run number**. The offer is the highest candidate in the channel that is newer than the installed build:

@@ -13,7 +13,7 @@ class UpdateDataTest {
             etag = "W/\"abc\"",
             releases = listOf(
                 UpdateRelease("v0.1.0", true, 0, "0.1.0", "amvc-0.1.0-a.apk", 123, "f".repeat(64), "https://x/a"),
-                UpdateRelease("dev-b-run5", false, 5, null, "amvc-b.apk", 7, "e".repeat(64), "https://x/b"),
+                UpdateRelease("dev-b-run5", false, 5, null, "amvc-b.apk", 7, "e".repeat(64), "https://x/b", notes = "## Highlights\n- \"quoted\" \\ notes"),
             ),
             lastResult = "Checked: up to date",
             installedDigestKey = "/data/app/base.apk|1|2",

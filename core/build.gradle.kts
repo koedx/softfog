@@ -5,7 +5,7 @@ plugins {
 
 // Apps depend on "app.softfog:core"; the composite build substitutes this project for it.
 group = "app.softfog"
-version = "0.1.0"
+version = "0.2.0"
 
 android {
     namespace = "app.softfog.core"

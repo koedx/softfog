@@ -32,6 +32,11 @@ data class SoftFogConfig(
     val busy: BusyHook = BusyHook.None,
     /** One sentence added to the "updated" notification, such as "Paused jobs resume on their own." */
     val updatedNote: String? = null,
+    /**
+     * The app's CHANGELOG.md in assets ("changelog/CHANGELOG.md"), bundled at build time: About shows
+     * the installed version's notes and the full history from it. Null shows neither.
+     */
+    val changelogAsset: String? = null,
 ) {
     init {
         require(Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(repo)) { "repo must be owner/name, got $repo" }

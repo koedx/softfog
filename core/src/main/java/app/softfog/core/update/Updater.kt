@@ -35,8 +35,11 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 
-/** The release to offer in the chosen channel, and the newest one there, newer or not. */
-data class Offer(val available: UpdateRelease?, val newest: UpdateRelease?)
+/**
+ * The release to offer in the chosen channel, the newest one there (newer or not), and every
+ * release between the installed build and the offered one, newest first, for their notes.
+ */
+data class Offer(val available: UpdateRelease?, val newest: UpdateRelease?, val newer: List<UpdateRelease> = emptyList())
 
 /**
  * Looks for newer builds on GitHub and updates the app in place (spec 02-updates.md).
@@ -66,7 +69,11 @@ class Updater internal constructor(private val context: Context, private val con
 
     /** What to offer in the chosen channel. Computed off the main thread (it may hash the installed APK once). */
     val offer: StateFlow<Offer> = store.data
-        .map { d -> Offer(Releases.pick(d.releases, d.channel, installedBuild()), Releases.newest(d.releases, d.channel)) }
+        .map { d ->
+            val installed = installedBuild()
+            val pick = Releases.pick(d.releases, d.channel, installed)
+            Offer(pick, Releases.newest(d.releases, d.channel), pick?.let { Releases.newerUpTo(d.releases, d.channel, installed, it) } ?: emptyList())
+        }
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, Offer(null, null))
 
@@ -153,9 +160,13 @@ class Updater internal constructor(private val context: Context, private val con
             val done = System.currentTimeMillis()
             when (r.code) {
                 200, 304 -> {
-                    val releases = if (r.code == 200) Releases.candidates(Releases.parse(r.body ?: "[]"), config.apks, variant) else d.releases
+                    val installed = installedBuild()
+                    val releases = Releases.dropSeenNotes(
+                        if (r.code == 200) Releases.candidates(Releases.parse(r.body ?: "[]"), config.apks, variant) else d.releases,
+                        installed,
+                    )
                     val channel = store.current().channel
-                    val picked = Releases.pick(releases, channel, installedBuild())
+                    val picked = Releases.pick(releases, channel, installed)
                     val newest = Releases.newest(releases, channel)
                     val result = when {
                         picked != null -> "Checked ${stamp(done)}: ${picked.label} is available"

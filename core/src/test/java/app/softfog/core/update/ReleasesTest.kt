@@ -126,4 +126,52 @@ class ReleasesTest {
         assertTrue(Releases.compareVersions("0.10.0", "0.9.9") > 0)
         assertEquals(0, Releases.compareVersions("1.0", "1.0.0"))
     }
+
+    // ---- release notes (spec 04-changelog.md)
+
+    private fun withBody(json: String, body: String?) =
+        json.replace(",\"id\":5}", ",\"id\":5,\"body\":${body?.let { org.json.JSONObject.quote(it) } ?: "null"}}")
+
+    @Test fun `notes come from the body, without the footer, capped`() {
+        val long = "- x\n".repeat(3000)
+        val body = "[" + listOf(
+            withBody(rel("dev-aaaaaaa-run10", *pair("0.1.0", "aaaaaaa")), "## Highlights\n- New\n\n<!-- softfog-notes-end -->\nLicences"),
+            withBody(rel("dev-bbbbbbb-run11", *pair("0.1.0", "bbbbbbb")), null),
+            withBody(rel("dev-ccccccc-run12", *pair("0.1.0", "ccccccc")), long),
+            withBody(rel("dev-ddddddd-run13", *pair("0.1.0", "ddddddd")), "<!-- softfog-notes-end -->\nonly footer"),
+        ).joinToString(",") + "]"
+        val all = Releases.candidates(Releases.parse(body), variants, 0).associateBy { it.run }
+        assertEquals("## Highlights\n- New", all[10]!!.notes)
+        assertNull(all[11]!!.notes)
+        assertTrue(all[12]!!.notes!!.length <= Releases.MAX_NOTES + 3)
+        assertTrue(all[12]!!.notes!!.endsWith("…"))
+        assertNull(all[13]!!.notes)
+        assertEquals("aaaaaaa", all[10]!!.commit)
+    }
+
+    private fun r(tag: String, version: String, run: Int, notes: String? = "n", digest: Char = 'a') =
+        UpdateRelease(tag, tag.startsWith("v"), run, version, "x", 1, sha(digest), "https://x", notes)
+
+    @Test fun `newer releases up to the offer, newest first, by channel`() {
+        val all = listOf(
+            r("v0.1.0", "0.1.0", 0, digest = 'b'),
+            r("dev-a-run20", "0.1.1", 20), r("dev-b-run21", "0.1.1", 21), r("dev-c-run22", "0.1.1", 22),
+            r("v0.1.1", "0.1.1", 0, digest = 'c'),
+        )
+        val installed = InstalledBuild("0.1.1", 20) { sha('a') }
+        val offered = all.first { it.tag == "dev-b-run21" }
+        assertEquals(listOf("dev-b-run21"), Releases.newerUpTo(all, UpdateChannel.Dev, installed, offered).map { it.tag })
+        val top = Releases.pick(all, UpdateChannel.Dev, installed)!!
+        assertEquals("v0.1.1", top.tag)
+        assertEquals(listOf("v0.1.1", "dev-c-run22", "dev-b-run21"), Releases.newerUpTo(all, UpdateChannel.Dev, installed, top).map { it.tag })
+        assertEquals(listOf("v0.1.1"), Releases.newerUpTo(all, UpdateChannel.Stable, installed, top).map { it.tag })
+        assertNull(top.commit)
+        assertEquals("b", offered.commit)
+    }
+
+    @Test fun `notes of releases already seen are dropped from saved state`() {
+        val all = listOf(r("dev-a-run20", "0.1.1", 20), r("dev-b-run21", "0.1.1", 21), r("v0.1.0", "0.1.0", 0, digest = 'b'))
+        val kept = Releases.dropSeenNotes(all, InstalledBuild("0.1.1", 20) { sha('a') }).associate { it.tag to it.notes }
+        assertEquals(mapOf("dev-a-run20" to null, "dev-b-run21" to "n", "v0.1.0" to null), kept)
+    }
 }

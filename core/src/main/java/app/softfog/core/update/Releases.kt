@@ -1,10 +1,11 @@
 package app.softfog.core.update
 
 import app.softfog.core.ApkVariant
+import app.softfog.core.changelog.ReleaseNotes
 import org.json.JSONArray
 
 /** The part of GitHub's release answer the updater reads. */
-data class GhRelease(val tag: String, val draft: Boolean, val prerelease: Boolean, val assets: List<GhAsset>)
+data class GhRelease(val tag: String, val draft: Boolean, val prerelease: Boolean, val assets: List<GhAsset>, val body: String? = null)
 data class GhAsset(val name: String, val size: Long, val digest: String?, val url: String)
 
 /** The installed build, as the ordering rules need it. [sha256] is computed only when a rule needs it. */
@@ -35,6 +36,7 @@ object Releases {
                     val a = assets.getJSONObject(j)
                     GhAsset(a.getString("name"), a.getLong("size"), a.optString("digest").takeIf { it.isNotEmpty() && it != "null" }, a.getString("browser_download_url"))
                 },
+                body = if (r.isNull("body")) null else r.optString("body").takeIf { it.isNotBlank() },
             )
         }
     }
@@ -74,8 +76,20 @@ object Releases {
                 run = run ?: 0,
                 version = stableVersion ?: versionFromAsset(asset.name, variants[index].glob),
                 name = asset.name, size = asset.size, sha256 = sha, url = asset.url,
+                notes = r.body?.let(::capNotes)?.takeIf { it.isNotEmpty() },
             )
         }.toList()
+
+    /** Longest release notes kept, in characters; longer ones are cut at a line end. */
+    const val MAX_NOTES = 6000
+
+    fun capNotes(body: String): String {
+        // The release page's footer after the end marker is never shown in the app.
+        val text = body.replace("\r\n", "\n").substringBefore(ReleaseNotes.END_MARKER).trim()
+        if (text.length <= MAX_NOTES) return text
+        val cut = text.lastIndexOf('\n', MAX_NOTES).takeIf { it > MAX_NOTES / 2 } ?: MAX_NOTES
+        return text.take(cut).trimEnd() + "\n\n…"
+    }
 
     /** Release order: version, then stable above dev, then run number. Releases without a version sort lowest. */
     val ORDER: Comparator<UpdateRelease> = Comparator { a, b ->
@@ -97,6 +111,23 @@ object Releases {
     fun pick(all: List<UpdateRelease>, channel: UpdateChannel, installed: InstalledBuild): UpdateRelease? {
         val installedIsStable = { all.any { it.stable && it.version == installed.version && it.sha256 == installed.sha256 } }
         return inChannel(all, channel).filter { isNewer(it, installed, installedIsStable) }.maxWithOrNull(ORDER)
+    }
+
+    /**
+     * Every release in [channel] newer than the installed build, up to and including [offered],
+     * newest first: the notes the user hasn't seen yet (spec 04-changelog.md).
+     */
+    fun newerUpTo(all: List<UpdateRelease>, channel: UpdateChannel, installed: InstalledBuild, offered: UpdateRelease): List<UpdateRelease> {
+        val installedIsStable = { all.any { it.stable && it.version == installed.version && it.sha256 == installed.sha256 } }
+        return inChannel(all, channel)
+            .filter { isNewer(it, installed, installedIsStable) && ORDER.compare(it, offered) <= 0 }
+            .sortedWith(ORDER.reversed())
+    }
+
+    /** [all] with notes kept only on releases newer than the installed build (either channel), to keep saved state small. */
+    fun dropSeenNotes(all: List<UpdateRelease>, installed: InstalledBuild): List<UpdateRelease> {
+        val installedIsStable = { all.any { it.stable && it.version == installed.version && it.sha256 == installed.sha256 } }
+        return all.map { if (it.notes == null || isNewer(it, installed, installedIsStable)) it else it.copy(notes = null) }
     }
 
     fun isNewer(rel: UpdateRelease, installed: InstalledBuild, installedIsStable: () -> Boolean): Boolean {

@@ -33,6 +33,7 @@ Passed once to `SoftFog.init(app, config)` from `Application.onCreate`.
 | `aboutLibraries` | The app's `R.raw.aboutlibraries`; null shows native entries only |
 | `busy` | The busy hook (below); `BusyHook.None` by default |
 | `updatedNote` | A sentence added to the "updated" notification |
+| `changelogAsset` | The app's `CHANGELOG.md` in assets, for About's What's new and full changelog (`04-changelog.md`) |
 
 Apps set `BUILD_RUN` from `GITHUB_RUN_NUMBER` and the commit from `GITHUB_SHA` at build time (0 and empty locally).
 

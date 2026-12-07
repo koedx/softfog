@@ -1,0 +1,34 @@
+# Changelog
+
+Changes to SoftFog core, the shared library of SoftFog apps. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are semantic. Apps pin a
+commit by submodule, so each section names what an app must change to move to it.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-07
+
+### Highlights
+- Release notes in the updater: highlights on the update card, the full notes in a What's new sheet from the ⓘ button
+- About shows What's new in the installed version, collapsed, and the full changelog on its own screen
+
+### Added
+- `SoftFogConfig.changelogAsset`: the app's `CHANGELOG.md` bundled in assets; About's What's new panel and Changelog screen read it (D-006).
+- The updater reads each release's notes (the GitHub release body, up to `<!-- softfog-notes-end -->`) and keeps them only for releases newer than the installed build.
+- `Offer.newer`: every release between the installed build and the offered one, newest first, so the What's new sheet shows notes of skipped builds too.
+- `UpdateRelease.notes` and `UpdateRelease.commit` (a dev build's short commit, shown next to the offer).
+- `tools/release_notes.py`: writes dev and stable release notes from `CHANGELOG.md` and the build's commits, and refuses a stable tag whose version has no section with highlights.
+- A small Markdown renderer (headings, bullets, bold, code, links; web links only), so no Markdown library is needed.
+
+### App changes needed
+- Bundle `CHANGELOG.md` as an asset and pass `changelogAsset`; publish release notes with `tools/release_notes.py` (see spec `04-changelog.md`).
+
+## [0.1.0] - 2026-12-06
+
+### Highlights
+- First release: in-app updater with Stable and Dev channels, About screen with hidden Developer options, open-source licences
+
+### Added
+- Updater from tbdm: delta download from the installed APK, SHA-256 check against GitHub's digest, rate-limited checks, notifications, busy hook (D-001 to D-005).
+- About with version, build and commit, update card and schedule, source link, licence, Copy device info; Developer options after 7 taps on the version.
+- Licences screen: the app's licence, native libraries with their texts and notice, and AboutLibraries' list.

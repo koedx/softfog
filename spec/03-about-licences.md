@@ -3,11 +3,12 @@
 ## About screen (`AboutScreen(onBack, onLicenses, showSchedule)`)
 From top to bottom:
 - Header: app icon and name; "Version 0.0.9 · 2026-12-06" (APP_VERSION and REVISION_DATE together); "Build 52 · commit abc1234" or "Local build". Tapping this block is the Developer options gesture.
-- Update card: the channel when it isn't Stable; what is new, or the newest release in the channel and "You're up to date"; the last check's result in local time; progress and every state of a running check or install; **Check now**, **Update to …**, **Cancel**; GitHub's remaining requests and reset time.
+- Update card: the channel when it isn't Stable; what is new (label, commit, size, ⓘ for What's new, up to three highlights; `04-changelog.md`), or the newest release in the channel and "You're up to date"; the last check's result in local time; progress and every state of a running check or install; **Check now**, **Update to …**, **Cancel**; GitHub's remaining requests and reset time.
 - Automatic update checks (the schedule), while the app has no Settings screen.
 - Developer options, when shown.
+- What's new in this version (collapsed) and **Full changelog**, when the app bundles a changelog (`04-changelog.md`).
 - Source code link, this build's commit link, the app's licence (tap: full text from assets), **Open-source licences**, **Copy device info**.
-- "SoftFog core 0.1.0".
+- "SoftFog core 0.2.0".
 
 Links open in the browser; with no app to open them, the link is copied instead and the user is told.
 

@@ -39,6 +39,7 @@ data class UpdateData(
                     put("tag", r.tag); put("stable", r.stable); put("run", r.run)
                     r.version?.let { put("version", it) }
                     put("name", r.name); put("size", r.size); put("sha256", r.sha256); put("url", r.url)
+                    r.notes?.let { put("notes", it) }
                 })
             }
         })
@@ -73,6 +74,7 @@ data class UpdateData(
                         UpdateRelease(
                             r.getString("tag"), r.getBoolean("stable"), r.getInt("run"), r.optStringOrNull("version"),
                             r.getString("name"), r.getLong("size"), r.getString("sha256"), r.getString("url"),
+                            r.optStringOrNull("notes"),
                         )
                     },
                     lastResult = o.optStringOrNull("lastResult"),

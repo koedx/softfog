@@ -10,10 +10,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -23,7 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -31,11 +36,15 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.core.SoftFog
+import app.softfog.core.changelog.BulletLine
+import app.softfog.core.changelog.ReleaseNotes
+import app.softfog.core.changelog.WhatsNewSheet
 import app.softfog.core.update.CheckLimits
 import app.softfog.core.update.UpdateChannel
 import app.softfog.core.update.UpdateRelease
 import app.softfog.core.update.UpdateState
 import app.softfog.core.util.LocalTime
+import app.softfog.core.util.SoftFogIcons
 import app.softfog.core.util.formatBytes
 import app.softfog.core.util.formatDuration
 
@@ -52,6 +61,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
     val offer by updater.offer.collectAsStateWithLifecycle()
     val busy = state is UpdateState.Checking || state.active
     var pendingInstall by remember { mutableStateOf<UpdateRelease?>(null) }
+    var notesOpen by rememberSaveable { mutableStateOf(false) }
     // Android 13+ asks for the notification permission at the first install; the update runs either way.
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         pendingInstall?.let(updater::install); pendingInstall = null
@@ -73,14 +83,26 @@ fun UpdateCard(modifier: Modifier = Modifier) {
             }
             val available = offer.available
             val newest = offer.newest
-            Text(
-                when {
-                    available != null -> "New: ${available.label} · ${formatBytes(available.size)}"
-                    newest != null -> "Newest ${data.channel.label.lowercase()} release: ${newest.label}. You're up to date."
-                    else -> "No check has found a ${data.channel.label.lowercase()} release yet."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            if (available != null) {
+                // The offered build, its commit, and the What's new button (spec 04-changelog.md).
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "New: ${available.label}" + (available.commit?.let { " · commit $it" } ?: "") + " · ${formatBytes(available.size)}",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { notesOpen = true }) { Icon(SoftFogIcons.Info, contentDescription = "What's new in ${available.label}") }
+                }
+                val highlights = remember(available.notes) { ReleaseNotes.parse(available.notes).highlights }
+                highlights.take(3).forEach { BulletLine(it, style = MaterialTheme.typography.bodySmall) }
+                if (highlights.size > 3) Text("…and ${highlights.size - 3} more: tap ⓘ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (notesOpen) WhatsNewSheet(available, offer.newer, onDismiss = { notesOpen = false }, onInstall = if (busy) null else ({ install(available) }))
+            } else {
+                Text(
+                    if (newest != null) "Newest ${data.channel.label.lowercase()} release: ${newest.label}. You're up to date."
+                    else "No check has found a ${data.channel.label.lowercase()} release yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             data.lastResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
             when (val s = state) {

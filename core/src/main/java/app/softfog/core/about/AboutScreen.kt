@@ -1,10 +1,5 @@
 package app.softfog.core.about
 
-import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -36,30 +31,41 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.core.SoftFog
 import app.softfog.core.SoftFogCore
+import app.softfog.core.changelog.ChangelogScreen
+import app.softfog.core.changelog.WhatsNewPanel
 import app.softfog.core.update.ui.UpdateCard
 import app.softfog.core.update.ui.UpdateScheduleSetting
 import app.softfog.core.util.SoftFogIcons
+import app.softfog.core.util.copyText
+import app.softfog.core.util.openLink
 import kotlinx.coroutines.launch
 
 /**
  * The About screen (spec 03-about-licences.md): version, revision date, build run and commit, the
  * update card, the schedule (until the app has Settings), the hidden Developer options, the source
- * link, the app's licence, the licences screen and "Copy device info". Tapping the version 7 times
+ * link, What's new in this version and the full changelog, the app's licence, the licences screen
+ * and "Copy device info". Tapping the version 7 times
  * shows Developer options.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, showSchedule: Boolean = true) {
+    // The full changelog opens over About and Back returns here (spec 04-changelog.md).
+    var changelogOpen by rememberSaveable { mutableStateOf(false) }
+    if (changelogOpen) {
+        ChangelogScreen(onBack = { changelogOpen = false })
+        return
+    }
     BackHandler(onBack = onBack)
     val config = SoftFog.config
     val updater = SoftFog.updater
@@ -125,18 +131,20 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, showSchedule: Boolea
 
                 if (data.devOptions) DevOptionsCard(data, enabled = !state.active)
 
+                WhatsNewPanel(onFullChangelog = { changelogOpen = true })
+
                 Card(Modifier.fillMaxWidth()) {
                     Column {
                         ListItem(
                             headlineContent = { Text("Source code") },
                             supportingContent = { Text(config.sourceUrl) },
-                            modifier = Modifier.clickable { open(context, config.sourceUrl) { say(it) } },
+                            modifier = Modifier.clickable { openLink(context, config.sourceUrl) { say(it) } },
                         )
                         if (v.commit.isNotEmpty()) {
                             ListItem(
                                 headlineContent = { Text("This build's commit") },
                                 supportingContent = { Text(v.shortCommit) },
-                                modifier = Modifier.clickable { open(context, "${config.sourceUrl}/commit/${v.commit}") { say(it) } },
+                                modifier = Modifier.clickable { openLink(context, "${config.sourceUrl}/commit/${v.commit}") { say(it) } },
                             )
                         }
                         HorizontalDivider()
@@ -155,7 +163,7 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, showSchedule: Boolea
                             headlineContent = { Text("Copy device info") },
                             supportingContent = { Text("Version, build and device details for a bug report") },
                             modifier = Modifier.clickable {
-                                copy(context, "${config.appName} device info", DeviceInfo.text(context, config, data.channel))
+                                copyText(context, "${config.appName} device info", DeviceInfo.text(context, config, data.channel))
                                 if (Build.VERSION.SDK_INT < 33) say("Device info copied")
                             },
                         )
@@ -170,17 +178,4 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, showSchedule: Boolea
             }
         }
     }
-}
-
-private fun open(context: Context, url: String, say: (String) -> Unit) {
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-    } catch (_: ActivityNotFoundException) {
-        copy(context, "Link", url)
-        say("No app can open links; the link was copied")
-    }
-}
-
-private fun copy(context: Context, label: String, text: String) {
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
 }
