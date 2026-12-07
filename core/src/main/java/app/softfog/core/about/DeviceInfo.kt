@@ -22,7 +22,7 @@ internal object DeviceInfo {
         return listOf(
             "${config.appName} ${v.name} (${v.revisionDate})" + (if (v.run > 0) ", build ${v.run}" else ", local build") +
                 (if (v.commit.isNotEmpty()) ", commit ${v.shortCommit}" else ""),
-            "Package: ${context.packageName}; update channel: ${channel.label}; SoftFog core ${SoftFogCore.VERSION}",
+            "Package: ${context.packageName}; update channel: ${channel.label}; SoftFog Core ${SoftFogCore.VERSION}",
             "APK: ${SoftFog.updater.installedApkSummary}",
             "Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), ${Build.HARDWARE}",
             "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), security patch ${Build.VERSION.SECURITY_PATCH}",

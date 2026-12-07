@@ -47,7 +47,6 @@ import app.softfog.core.update.ui.UpdateCard
 import app.softfog.core.update.ui.UpdateScheduleSetting
 import app.softfog.core.util.SoftFogIcons
 import app.softfog.core.util.copyText
-import app.softfog.core.util.openLink
 import kotlinx.coroutines.launch
 
 /**
@@ -83,8 +82,9 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, showSchedule: Boolea
         snackbar.showSnackbar(message)
     }
 
-    if (licenceOpen && config.license.textAsset != null) {
-        AssetTextDialog("${config.appName} licence", listOf(config.license.textAsset)) { licenceOpen = false }
+    val licence = config.license
+    if (licenceOpen && licence?.textAsset != null) {
+        AssetTextDialog("${config.appName} licence", listOf(licence.textAsset)) { licenceOpen = false }
     }
 
     Scaffold(
@@ -135,24 +135,14 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, showSchedule: Boolea
 
                 Card(Modifier.fillMaxWidth()) {
                     Column {
-                        ListItem(
-                            headlineContent = { Text("Source code") },
-                            supportingContent = { Text(config.sourceUrl) },
-                            modifier = Modifier.clickable { openLink(context, config.sourceUrl) { say(it) } },
-                        )
-                        if (v.commit.isNotEmpty()) {
+                        // No links to the source repository: apps don't advertise where they're hosted (D-008).
+                        licence?.let { l ->
                             ListItem(
-                                headlineContent = { Text("This build's commit") },
-                                supportingContent = { Text(v.shortCommit) },
-                                modifier = Modifier.clickable { openLink(context, "${config.sourceUrl}/commit/${v.commit}") { say(it) } },
+                                headlineContent = { Text("Licence: ${l.spdx}") },
+                                supportingContent = { Text("Copyright ${l.holder}") },
+                                modifier = if (l.textAsset != null) Modifier.clickable { licenceOpen = true } else Modifier,
                             )
                         }
-                        HorizontalDivider()
-                        ListItem(
-                            headlineContent = { Text("Licence: ${config.license.spdx}") },
-                            supportingContent = { Text("Copyright ${config.license.holder}") },
-                            modifier = if (config.license.textAsset != null) Modifier.clickable { licenceOpen = true } else Modifier,
-                        )
                         ListItem(
                             headlineContent = { Text("Open-source licences") },
                             supportingContent = { Text("Libraries this app is built with") },
@@ -171,7 +161,7 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, showSchedule: Boolea
                 }
 
                 Text(
-                    "SoftFog core ${SoftFogCore.VERSION}",
+                    "SoftFog Core ${SoftFogCore.VERSION}",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )

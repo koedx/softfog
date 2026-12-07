@@ -21,7 +21,11 @@ data class SoftFogConfig(
      * the variant: the first whose [ApkVariant.abis] equals them, else the first without ABIs.
      */
     val apks: List<ApkVariant>,
-    val license: AppLicense,
+    /**
+     * The app's own licence, shown on About and the licences screen. Null (the default) shows none:
+     * SoftFog apps add a licence only where one is required (D-008).
+     */
+    val license: AppLicense? = null,
     /** Native libraries linked into the app, listed above the Maven libraries on the licences screen. */
     val nativeLibs: List<NativeLib> = emptyList(),
     /** An extra notice file in assets (versions, sources, relinking), shown on the licences screen. */

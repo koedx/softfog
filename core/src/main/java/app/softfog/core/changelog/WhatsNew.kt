@@ -17,7 +17,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,11 +29,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import android.content.Context
-import android.widget.Toast
 import app.softfog.core.SoftFog
 import app.softfog.core.update.UpdateRelease
 import app.softfog.core.util.SoftFogIcons
-import app.softfog.core.util.openLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -46,7 +43,6 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WhatsNewSheet(offered: UpdateRelease, newer: List<UpdateRelease>, onDismiss: () -> Unit, onInstall: (() -> Unit)?) {
-    val context = LocalContext.current
     val config = SoftFog.config
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val releases = newer.ifEmpty { listOf(offered) }
@@ -81,9 +77,6 @@ fun WhatsNewSheet(offered: UpdateRelease, newer: List<UpdateRelease>, onDismiss:
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            TextButton(onClick = {
-                openLink(context, "${config.sourceUrl}/releases/tag/${offered.tag}") { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
-            }) { Text("Release page on GitHub") }
             onInstall?.let { install -> Button(onClick = { onDismiss(); install() }, modifier = Modifier.fillMaxWidth()) { Text("Update to ${offered.label}") } }
         }
     }

@@ -7,8 +7,8 @@ From top to bottom:
 - Automatic update checks (the schedule), while the app has no Settings screen.
 - Developer options, when shown.
 - What's new in this version (collapsed) and **Full changelog**, when the app bundles a changelog (`04-changelog.md`).
-- Source code link, this build's commit link, the app's licence (tap: full text from assets), **Open-source licences**, **Copy device info**.
-- "SoftFog core 0.2.0".
+- The app's licence, only when the app has one (`SoftFogConfig.license`; tap: full text from assets), **Open-source licences**, **Copy device info**. No link to the source repository or commits, and nothing else that names where the app is hosted; the header's build line shows the short commit as plain text (D-008).
+- "SoftFog Core 0.4.0": the library's product name in display text is "SoftFog Core"; `core` stays lowercase in code, paths and Gradle coordinates (D-008).
 
 Links open in the browser; with no app to open them, the link is copied instead and the user is told.
 
@@ -23,8 +23,8 @@ Puts on the clipboard: app name, version, revision date, build run, commit, pack
 - The state is saved with the updater's and survives updates.
 
 ## Licences screen (`LicensesScreen(onBack)`)
-- "This app": name, SPDX id, copyright holder; tap for the full text.
-- "Native libraries": each `NativeLib` with version, SPDX id and URL; tap for its licence texts from assets, one after another. Then the notice file, if any.
+- "This app", only when the app has a licence: name, SPDX id, copyright holder; tap for the full text.
+- "Native libraries": each `NativeLib` with version, SPDX id and URL; tap for its licence texts from assets, one after another. Then the notice file, if any (the section is called "Notices" when there are no native libraries).
 - "Libraries": the Maven libraries AboutLibraries collected from the app's dependencies at build time (`R.raw.aboutlibraries`), with their licences.
 
 ## Update banner (`UpdateBanner(onOpen)`)

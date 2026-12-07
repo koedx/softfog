@@ -10,6 +10,7 @@ in koedx/dotfiles `docs/workflow/` and applies here; this file holds only softfo
 - `gradle/libs.versions.toml` holds the reference AGP and Kotlin versions; apps include softfog as a composite build and must match them (their CI checks).
 - The updater never installs anything that doesn't match the SHA-256 GitHub reports, never offers a build older than the installed one, and never downloads or installs without the user starting it.
 - Stored times are UTC; times shown to users are in the device's time zone and locale.
-- Package `app.softfog.core`, Gradle coordinates `app.softfog:core`. Identifier casing: `SoftFog` in types and display text, `softFog` for camelCase names, `softfog` where lowercase is conventional.
+- Package `app.softfog.core`, Gradle coordinates `app.softfog:core`. Identifier casing: `SoftFog` in types and display text, `softFog` for camelCase names, `softfog` where lowercase is conventional. The library's product name in display text is "SoftFog Core"; `core` stays lowercase in code and paths.
+- Apps show no link to their source repository or GitHub account, and add a licence only where one is required (user preferences, D-008).
 - Copyright holder: SoftFog Studios. Licence: MIT.
 - Release conventions (tags, digests, promotion, version bumps) live in koedx/apkdelta `docs/design.md`; link there, don't copy.

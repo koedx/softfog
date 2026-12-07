@@ -6,6 +6,19 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-07
+
+### Highlights
+- About no longer links to the source repository
+- An app without a licence shows none
+
+### Changed
+- `SoftFogConfig.license` is optional (`AppLicense?`, default null). Apps that pass one change nothing (D-008).
+- Display text says "SoftFog Core".
+
+### Removed
+- About's Source code and commit links; the What's new sheet's "Release page on GitHub" button.
+
 ## [0.3.0] - 2026-12-07
 
 ### Highlights

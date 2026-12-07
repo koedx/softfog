@@ -42,15 +42,17 @@ fun LicensesScreen(onBack: () -> Unit) {
     open?.let { (title, assets) -> AssetTextDialog(title, assets) { open = null } }
 
     val header: LazyListScope.() -> Unit = {
-        item { Section("This app") }
-        item {
-            ListItem(
-                headlineContent = { Text(config.appName) },
-                supportingContent = { Text("${config.license.spdx} · Copyright ${config.license.holder}") },
-                modifier = config.license.textAsset?.let { a -> Modifier.clickable { open = "${config.appName} licence" to listOf(a) } } ?: Modifier,
-            )
+        config.license?.let { lic ->
+            item { Section("This app") }
+            item {
+                ListItem(
+                    headlineContent = { Text(config.appName) },
+                    supportingContent = { Text("${lic.spdx} · Copyright ${lic.holder}") },
+                    modifier = lic.textAsset?.let { a -> Modifier.clickable { open = "${config.appName} licence" to listOf(a) } } ?: Modifier,
+                )
+            }
         }
-        if (config.nativeLibs.isNotEmpty() || config.noticeAsset != null) item { Section("Native libraries") }
+        if (config.nativeLibs.isNotEmpty() || config.noticeAsset != null) item { Section(if (config.nativeLibs.isNotEmpty()) "Native libraries" else "Notices") }
         config.nativeLibs.forEach { lib ->
             item {
                 ListItem(
