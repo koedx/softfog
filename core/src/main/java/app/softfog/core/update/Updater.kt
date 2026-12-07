@@ -78,6 +78,28 @@ class Updater internal constructor(private val context: Context, private val con
         .stateIn(scope, SharingStarted.Eagerly, Offer(null, null))
 
     private var job: Job? = null
+
+    /**
+     * Bytes an update to each release would fetch, by tag (D-007): planned from two small range
+     * reads of the release's zip directory (GitHub's download servers, not the rate-limited API)
+     * and the installed APK. Filled by [estimate]; a release missing here hasn't been estimated.
+     */
+    private val _estimates = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val estimates: StateFlow<Map<String, Long>> = _estimates.asStateFlow()
+    private var estimateJob: Job? = null
+
+    /** Estimates [rel]'s download once, in the background; does nothing while an install runs. */
+    fun estimate(rel: UpdateRelease) {
+        if (rel.tag in _estimates.value || estimateJob?.isActive == true || busyNow) return
+        estimateJob = scope.launch {
+            val fetch = runCatching {
+                RandomAccessFile(apk.file, "r").use { seed ->
+                    DeltaPlanner.fetchBytes(DeltaPlanner.plan(DeltaPlanner.parseZip(RemoteSource(rel)), DeltaPlanner.parseZip(FileSource(seed)), rel.size))
+                }
+            }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Couldn't estimate the delta for ${rel.tag}", it) }.getOrNull()
+            _estimates.value = _estimates.value + (rel.tag to (fetch ?: rel.size))
+        }
+    }
     /** The busy hook said Ready for the install in progress, so a failure must undo it. */
     @Volatile private var prepared = false
     /** From the start of an install until it ends: only then does the state show in the shade. */
@@ -223,7 +245,7 @@ class Updater internal constructor(private val context: Context, private val con
         try {
             // The app is stopped while Android replaces it, so its work must be safe first.
             if (!askApp()) return
-            _state.value = UpdateState.Downloading(0, rel.size, 0, null, "Planning the update")
+            _state.value = UpdateState.Downloading(0, rel.size, 0, null, "Planning the update", rel.size)
             val plan = try {
                 RandomAccessFile(apk.file, "r").use { seed ->
                     DeltaPlanner.plan(DeltaPlanner.parseZip(RemoteSource(rel)), DeltaPlanner.parseZip(FileSource(seed)), rel.size)
@@ -252,7 +274,7 @@ class Updater internal constructor(private val context: Context, private val con
                     runCatching { context.packageManager.packageInstaller.abandonSession(id) }
                     return
                 }
-                UpdatedReceiver.markPending(context)
+                UpdatedReceiver.markPending(context, fetched = DeltaPlanner.fetchBytes(attempt), apkSize = rel.size)
                 commit(id)
                 _state.value = UpdateState.Installing
                 return
@@ -305,7 +327,7 @@ class Updater internal constructor(private val context: Context, private val con
                 if (!force && t - lastUi < UI_INTERVAL_NS) return
                 lastUi = t
                 val speed = meter.sample(fetched)
-                _state.value = UpdateState.Downloading(fetched, fetchTotal, speed, if (speed > 0) roundedEta((fetchTotal - fetched) / speed) else null, note)
+                _state.value = UpdateState.Downloading(fetched, fetchTotal, speed, if (speed > 0) roundedEta((fetchTotal - fetched) / speed) else null, note, rel.size)
             }
             session.openWrite("base.apk", 0, rel.size).use { out ->
                 RandomAccessFile(apk.file, "r").use { seed ->

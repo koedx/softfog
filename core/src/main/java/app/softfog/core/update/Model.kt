@@ -78,8 +78,11 @@ sealed interface UpdateState {
     data object Checking : UpdateState
     /** Asking the app whether it may be replaced (the busy hook may be pausing work). */
     data object Preparing : UpdateState
-    /** [done] of [total] counts only bytes that cross the network; copied parts of the installed APK are free. */
-    data class Downloading(val done: Long, val total: Long, val bytesPerSecond: Long, val etaSeconds: Long?, val note: String) : UpdateState
+    /**
+     * [done] of [total] counts only bytes that cross the network; copied parts of the installed APK
+     * are free. [apkSize] is the whole new APK, so the saving can be shown (D-007); 0 when unknown.
+     */
+    data class Downloading(val done: Long, val total: Long, val bytesPerSecond: Long, val etaSeconds: Long?, val note: String, val apkSize: Long = 0) : UpdateState
     /** Committed; Android shows its own confirmation, then replaces the app. */
     data object Installing : UpdateState
     data object NeedsInstallPermission : UpdateState

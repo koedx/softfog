@@ -17,7 +17,7 @@ Written by CI with `tools/release_notes.py`, which apps run from their `softfog/
 ## In the updater (`02-updates.md`)
 - The release list the updater already fetches carries each release's body, so notes cost no extra request. Notes are cut at the end marker and capped at 6000 characters (at a line end, with "…").
 - Saved state keeps notes only for releases newer than the installed build; the rest are dropped at each check.
-- Update card: "New: 0.0.10 · build 40 · commit abc1234 · 9.4 MB", an ⓘ button (What's new), and up to three highlights of the offered release; more are counted ("…and 2 more").
+- Update card: "New: 0.0.10 · build 40 · commit abc1234 · full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)" (delta wording: `02-updates.md`), an ⓘ button (What's new), and up to three highlights of the offered release; more are counted ("…and 2 more").
 - **What's new sheet:** a modal bottom sheet (swipe down or tap outside to close). The offered release's highlights, then every release between the installed build and the offered one in the chosen channel, newest first, with its label, commit and notes; "No notes for this release." when one has none. Then **Release page on GitHub** and **Update to …** (hidden while a check or install runs).
 
 ## On About (`03-about-licences.md`)

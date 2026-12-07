@@ -40,6 +40,7 @@ One order for both channels: **version**, then **stable above dev builds of the 
 - Redirects to the release CDN are followed by hand (HTTPS only, at most 5) so the Range header goes along.
 - The busy hook is asked again just before the commit; Busy then abandons the staged session.
 - Progress counts only bytes fetched over the network: bytes, speed, time left.
+- Delta savings are shown in the same words by every app (`DeltaText`, D-007): the offer reads "full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)", estimated once in the background when the card shows it (the same two range reads as the install, to the release CDN, not the rate-limited API); until the estimate arrives, or if it fails, it reads "full APK 9.4 MiB". A saving under 5% reads "(whole file needed)". During the download the card and the notification add "Full APK 9.4 MiB; 8.1 MiB copied from the installed version", and the "updated" notification starts with "Downloaded 1.3 MiB instead of 9.4 MiB". A whole-file download claims no saving.
 - Android asks for confirmation on every update on Android 10 and 11; the first time it also asks to allow installs from this app.
 
 ## Notifications

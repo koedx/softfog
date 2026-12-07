@@ -48,7 +48,7 @@ internal class UpdateNotifier(private val context: Context, private val config: 
                     " · " + (state.etaSeconds?.let { formatDuration(it) + " left" } ?: "time left unknown")
                 b.setContentTitle("Updating $app · $pct%")
                     .setContentText(line)
-                    .setStyle(NotificationCompat.BigTextStyle().bigText("${state.note}\n$line\n${formatBytes(state.done)} of ${formatBytes(state.total)} to fetch"))
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(state.note, line, "${formatBytes(state.done)} of ${formatBytes(state.total)} to fetch", DeltaText.copied(state.apkSize, state.total)?.takeIf { state.total > 0 }).joinToString("\n")))
                     .setProgress(1000, if (state.total > 0) (state.done * 1000 / state.total).toInt() else 0, state.total <= 0)
                     .setOngoing(true)
                     .addAction(0, "Cancel", cancelIntent())

@@ -6,6 +6,17 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+### Highlights
+- The update card shows the full APK size and what the delta update downloads instead, with the saving in percent
+- The download and the "updated" notification say how much came from the installed version
+
+### Added
+- `DeltaText`: shared wording for delta savings (D-007).
+- `Updater.estimates` / `Updater.estimate(release)`: the planned download size of an offer, estimated in the background.
+- `UpdateState.Downloading.apkSize`. Apps need no change beyond moving the submodule pointer.
+
 ## [0.2.0] - 2026-12-07
 
 ### Highlights

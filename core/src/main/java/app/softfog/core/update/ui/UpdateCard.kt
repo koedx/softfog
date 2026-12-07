@@ -1,5 +1,7 @@
 package app.softfog.core.update.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import app.softfog.core.update.DeltaText
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -59,6 +61,9 @@ fun UpdateCard(modifier: Modifier = Modifier) {
     val data by updater.store.data.collectAsStateWithLifecycle()
     val state by updater.state.collectAsStateWithLifecycle()
     val offer by updater.offer.collectAsStateWithLifecycle()
+    val estimates by updater.estimates.collectAsStateWithLifecycle()
+    // The download size of the offer, planned once in the background when the card shows it (D-007).
+    LaunchedEffect(offer.available?.tag) { offer.available?.let(updater::estimate) }
     val busy = state is UpdateState.Checking || state.active
     var pendingInstall by remember { mutableStateOf<UpdateRelease?>(null) }
     var notesOpen by rememberSaveable { mutableStateOf(false) }
@@ -87,7 +92,8 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                 // The offered build, its commit, and the What's new button (spec 04-changelog.md).
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "New: ${available.label}" + (available.commit?.let { " · commit $it" } ?: "") + " · ${formatBytes(available.size)}",
+                        "New: ${available.label}" + (available.commit?.let { " · commit $it" } ?: "") + " · " +
+                            DeltaText.offer(available.size, estimates[available.tag]),
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { notesOpen = true }) { Icon(SoftFogIcons.Info, contentDescription = "What's new in ${available.label}") }
@@ -114,6 +120,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                 is UpdateState.Downloading -> {
                     LinearProgressIndicator(progress = { if (s.total > 0) (s.done.toFloat() / s.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
                     Text(s.note, style = MaterialTheme.typography.bodySmall)
+                    DeltaText.copied(s.apkSize, s.total)?.takeIf { s.total > 0 }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     Text(
                         "${formatBytes(s.done)} of ${formatBytes(s.total)} to fetch" +
                             (if (s.bytesPerSecond > 0) " · ${formatBytes(s.bytesPerSecond)}/s" else "") +
