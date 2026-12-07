@@ -7,7 +7,6 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
-import android.util.Log
 import app.softfog.core.SoftFogConfig
 import app.softfog.core.SoftFogCore
 import app.softfog.core.util.LocalTime
@@ -31,6 +30,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
@@ -96,7 +96,7 @@ class Updater internal constructor(private val context: Context, private val con
                 RandomAccessFile(apk.file, "r").use { seed ->
                     DeltaPlanner.fetchBytes(DeltaPlanner.plan(DeltaPlanner.parseZip(RemoteSource(rel)), DeltaPlanner.parseZip(FileSource(seed)), rel.size))
                 }
-            }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Couldn't estimate the delta for ${rel.tag}", it) }.getOrNull()
+            }.onFailure { if (it is CancellationException) throw it; UpdateLog.w("Couldn't estimate the delta for ${rel.tag}", it) }.getOrNull()
             _estimates.value = _estimates.value + (rel.tag to (fetch ?: rel.size))
         }
     }
@@ -125,7 +125,26 @@ class Updater internal constructor(private val context: Context, private val con
 
     fun install(release: UpdateRelease) = launch { doInstall(release) }
 
-    fun cancel() { job?.cancel() }
+    /**
+     * The Cancel button. While Android's confirmation is awaited ([UpdateState.Installing]) there
+     * is no job to cancel: the committed session is abandoned and the app's paused work told, so
+     * the card is never stuck there (D-009).
+     */
+    fun cancel() {
+        if (_state.value == UpdateState.Installing) {
+            UpdateLog.i("Cancel while waiting for Android's confirmation: abandoning session $committedSession")
+            committedSession?.let { id -> runCatching { context.packageManager.packageInstaller.abandonSession(id) } }
+            committedSession = null
+            confirmIntent = null
+            abandoned("Update cancelled; nothing was installed.")
+        } else job?.cancel()
+    }
+
+    /** Opens Android's confirmation screen again (it may not have shown, or was dismissed). Returns false if there is none. */
+    fun reopenConfirmation(): Boolean {
+        val intent = confirmIntent ?: return false
+        return runCatching { context.startActivity(intent) }.onFailure { UpdateLog.w("Couldn't reopen the confirmation", it) }.isSuccess
+    }
 
     fun setSchedule(schedule: UpdateSchedule) = scope.launch { store.update { it.copy(schedule = schedule) } }
 
@@ -142,7 +161,13 @@ class Updater internal constructor(private val context: Context, private val con
     }
 
     /** Android's confirmation screen was started; the notification can reopen it. */
-    internal fun confirmation(intent: Intent) = notifier.confirmation(intent)
+    internal fun confirmation(intent: Intent) {
+        confirmIntent = intent
+        notifier.confirmation(intent)
+    }
+
+    @Volatile private var confirmIntent: Intent? = null
+    @Volatile private var committedSession: Int? = null
 
     private fun launch(block: suspend () -> Unit) {
         if (busyNow) return
@@ -174,7 +199,7 @@ class Updater internal constructor(private val context: Context, private val con
             if (!silent) _state.value = UpdateState.Failed("${gate.why}. Try again after ${stamp(gate.untilMs)}.")
             return
         }
-        Log.i(TAG, "Check (${if (silent) "silent" else "manual"}) starting")
+        UpdateLog.i("Check (${if (silent) "silent" else "manual"}) starting")
         _state.value = UpdateState.Checking
         store.update { it.copy(limits = CheckLimits.recordRequest(now, it.limits, silent)) }
         try {
@@ -203,7 +228,7 @@ class Updater internal constructor(private val context: Context, private val con
                             lastResult = result,
                         )
                     }
-                    Log.i(TAG, result)
+                    UpdateLog.i(result)
                     _state.value = UpdateState.Idle
                 }
                 else -> {
@@ -222,7 +247,7 @@ class Updater internal constructor(private val context: Context, private val con
         } catch (e: Exception) {
             val msg = if (e is IOException) "No connection to GitHub (${e.message ?: e.javaClass.simpleName})"
             else "Couldn't read GitHub's answer (${e.message ?: e.javaClass.simpleName})"
-            Log.w(TAG, msg, e)
+            UpdateLog.w(msg, e)
             store.update { it.copy(lastResult = "Checked ${stamp(System.currentTimeMillis())}: $msg") }
             _state.value = if (silent) UpdateState.Idle else UpdateState.Failed(msg)
         }
@@ -232,7 +257,7 @@ class Updater internal constructor(private val context: Context, private val con
 
     private suspend fun doInstall(rel: UpdateRelease) {
         installing = true
-        Log.i(TAG, "Install of ${rel.tag} (${rel.size} bytes) requested")
+        UpdateLog.i("Install of ${rel.tag} (${rel.size} bytes) requested")
         if (!context.packageManager.canRequestPackageInstalls()) {
             _state.value = UpdateState.NeedsInstallPermission
             return
@@ -252,14 +277,14 @@ class Updater internal constructor(private val context: Context, private val con
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.w(TAG, "Delta planning failed; falling back to the whole APK", e)
+                UpdateLog.w("Delta planning failed; falling back to the whole APK", e)
                 null
             }
             var attempt = plan ?: DeltaPlanner.full(rel.size)
             var note = if (plan != null) "Fetching only what changed" else "Downloading the whole APK (the delta couldn't be planned)"
             while (true) {
                 val id = try {
-                    Log.i(TAG, "Staging: $note; fetching ${DeltaPlanner.fetchBytes(attempt)} of ${rel.size} bytes")
+                    UpdateLog.i("Staging: $note; fetching ${DeltaPlanner.fetchBytes(attempt)} of ${rel.size} bytes")
                     stage(rel, attempt, note)
                 } catch (e: UpdateException) {
                     // A delta that doesn't verify falls back to the whole file once; then it is a real failure.
@@ -276,6 +301,8 @@ class Updater internal constructor(private val context: Context, private val con
                 }
                 UpdatedReceiver.markPending(context, fetched = DeltaPlanner.fetchBytes(attempt), apkSize = rel.size)
                 commit(id)
+                committedSession = id
+                UpdateLog.i("Committed session $id; waiting for Android's confirmation")
                 _state.value = UpdateState.Installing
                 return
             }
@@ -283,7 +310,7 @@ class Updater internal constructor(private val context: Context, private val con
             abandoned("Update cancelled; nothing was installed.")
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Install failed", e)
+            UpdateLog.e("Install failed", e)
             abandoned("Update failed: ${e.message ?: e.javaClass.simpleName}. Nothing was installed.")
         }
     }
@@ -291,7 +318,12 @@ class Updater internal constructor(private val context: Context, private val con
     /** Asks the app's busy hook; on Busy the update stops with the app's reason. */
     private suspend fun askApp(): Boolean {
         _state.value = UpdateState.Preparing
-        return when (val r = config.busy.prepareForInstall()) {
+        UpdateLog.i("Asking the app to get ready (busy hook)")
+        // Never wait forever on the app (D-009): no answer in time counts as Busy.
+        val answer = withTimeoutOrNull(BUSY_TIMEOUT_MS) { config.busy.prepareForInstall() }
+            ?: Readiness.Busy("it didn't reach a safe point within ${BUSY_TIMEOUT_MS / 1000} seconds")
+        UpdateLog.i("Busy hook answered: $answer")
+        return when (val r = answer) {
             Readiness.Ready -> { prepared = true; true }
             is Readiness.Busy -> {
                 abandoned("Can't update right now: ${r.reason}. Try again when it has finished.")
@@ -385,7 +417,7 @@ class Updater internal constructor(private val context: Context, private val con
 
     /** Called by [InstallResultReceiver] when Android reports the install failed or was declined. */
     internal fun installFailed(message: String) {
-        Log.i(TAG, "Installer reported a failure: $message")
+        UpdateLog.i("Installer reported a failure: $message")
         abandoned(message)
     }
 
@@ -408,9 +440,9 @@ class Updater internal constructor(private val context: Context, private val con
     private fun stamp(ms: Long) = LocalTime.dateTime(ms)
 
     private companion object {
-        const val TAG = "SoftFogUpdate"
         const val BUFFER = 64 * 1024
         const val MARGIN = 32L * 1024 * 1024
+        const val BUSY_TIMEOUT_MS = 30_000L
         const val TRIES = 5
         const val UI_INTERVAL_NS = 250_000_000L
     }

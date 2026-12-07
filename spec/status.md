@@ -1,6 +1,6 @@
 # Status
 
-Spec version 0.4.0 · Revision date 2026-12-07. core 0.4.0 is built: About without repository links (D-008); delta savings wording (D-007, not yet seen on a device); updater with channels and release notes, About with Developer options, What's new and full changelog, licences, update banner. JVM unit tests (rate limiter, delta planner, release ordering and channels, saved state, tap gesture, formatting, config) and lint run in CI with the sample app's release build. First user: amvc 0.0.9, verified on the tablet 2026-12-07 (in-app update from build 31 to 33: delta download, SHA-256 check, Android's confirmation, "updated" notification). tbdm migrates later.
+Spec version 0.5.0 · Revision date 2026-12-07. core 0.5.0 is built: bounded busy-hook wait, cancellable confirmation wait, app log hook (D-009); About without repository links (D-008); delta savings wording (D-007, not yet seen on a device); updater with channels and release notes, About with Developer options, What's new and full changelog, licences, update banner. JVM unit tests (rate limiter, delta planner, release ordering and channels, saved state, tap gesture, formatting, config) and lint run in CI with the sample app's release build. First user: amvc 0.0.9, verified on the tablet 2026-12-07 (in-app update from build 31 to 33: delta download, SHA-256 check, Android's confirmation, "updated" notification). tbdm migrates later.
 
 ## UNVERIFIED claims
 - GitHub's answers of 304 to `If-None-Match` don't count against the unauthenticated rate limit.

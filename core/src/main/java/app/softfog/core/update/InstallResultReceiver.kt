@@ -20,7 +20,10 @@ class InstallResultReceiver : BroadcastReceiver() {
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     updater.confirmation(confirm)
-                    context.startActivity(confirm)
+                    // Android may refuse to open it while the app is in the background; the card and
+                    // the notification can open it again (D-009).
+                    runCatching { context.startActivity(confirm) }
+                        .onFailure { UpdateLog.w("Couldn't open Android's confirmation", it) }
                 } else updater.installFailed("Android asked for confirmation but gave no screen to show")
             }
             PackageInstaller.STATUS_SUCCESS -> Unit // the app is replaced and restarts

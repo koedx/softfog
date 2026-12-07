@@ -6,6 +6,20 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
+### Highlights
+- An update can no longer hang: getting ready gives up after 30 seconds, and waiting for Android's confirmation can be reopened or cancelled
+- Updater events can appear in the app's own diagnostics log
+
+### Added
+- `SoftFogConfig.log`: the updater's log lines for the app (D-009).
+- `Updater.reopenConfirmation()` and an "Open the confirmation" button while Android's confirmation is awaited.
+
+### Changed
+- `Updater.cancel()` also ends a wait for Android's confirmation (abandons the session, calls `installAbandoned`).
+- The busy hook gets 30 seconds per ask; no answer counts as Busy.
+
 ## [0.4.0] - 2026-12-07
 
 ### Highlights

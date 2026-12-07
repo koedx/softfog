@@ -1,6 +1,6 @@
 # softfog — spec index
 
-Spec version: 0.4.0 · Revision date: 2026-12-07
+Spec version: 0.5.0 · Revision date: 2026-12-07
 
 The library's own version is `SoftFogCore.VERSION` (semantic) with `SoftFogCore.REVISION_DATE`; the line above is the spec's version. Each topic file states the **current design only** and is edited in place. History lives in `decisions.md` (append-only). Anything not yet confirmed is marked UNVERIFIED where stated and listed in `status.md`.
 
@@ -17,6 +17,7 @@ Release conventions shared with apkdelta (tag formats, digests, promotion, versi
 
 ## Versions
 - core 0.1.0 (2026-12-06): updater from tbdm 0.4.x with channels, About, licences. First user: amvc 0.0.9.
+- core 0.5.0 (2026-12-07): updater waits are bounded and cancellable; `SoftFogConfig.log` (D-009).
 - core 0.4.0 (2026-12-07): no repository links on About, optional app licence, "SoftFog Core" in display text (D-008).
 - core 0.3.0 (2026-12-07): delta savings shown in shared wording on the update card and notifications (D-007).
 - core 0.2.0 (2026-12-07): release notes in the updater (What's new sheet), What's new and full changelog on About, `tools/release_notes.py`. First user: amvc 0.0.10. The library's own `CHANGELOG.md` lists what each version asks of apps.

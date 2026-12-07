@@ -41,6 +41,11 @@ data class SoftFogConfig(
      * the installed version's notes and the full history from it. Null shows neither.
      */
     val changelogAsset: String? = null,
+    /**
+     * Receives the updater's log lines (checks, install steps, failures) for the app's own
+     * diagnostics; they always go to Android's log too (D-009). Called on any thread.
+     */
+    val log: ((String) -> Unit)? = null,
 ) {
     init {
         require(Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(repo)) { "repo must be owner/name, got $repo" }

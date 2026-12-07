@@ -128,7 +128,11 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                UpdateState.Installing -> Text("Waiting for Android's confirmation. Allow the update when it asks; the app then restarts.", style = MaterialTheme.typography.bodySmall)
+                UpdateState.Installing -> {
+                    Text("Waiting for Android's confirmation. Allow the update when it asks; the app then restarts.", style = MaterialTheme.typography.bodySmall)
+                    Text("No confirmation screen? Open it again, or Cancel.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { updater.reopenConfirmation() }) { Text("Open the confirmation") }
+                }
                 UpdateState.NeedsInstallPermission -> {
                     Text("Android needs your OK once to let ${SoftFog.config.appName} install updates.", color = MaterialTheme.colorScheme.error)
                     Button(onClick = {
@@ -147,7 +151,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = updater::checkNow, enabled = !busy) { Text("Check now") }
                 available?.let { rel -> Button(onClick = { install(rel) }, enabled = !busy) { Text("Update to ${rel.label}") } }
-                if (state is UpdateState.Downloading || state is UpdateState.Preparing) OutlinedButton(onClick = updater::cancel) { Text("Cancel") }
+                if (state is UpdateState.Downloading || state is UpdateState.Preparing || state == UpdateState.Installing) OutlinedButton(onClick = updater::cancel) { Text("Cancel") }
             }
             Text(
                 "The update is rebuilt from the installed app plus only what changed, and checked against GitHub's SHA-256 before Android installs it.",
