@@ -19,6 +19,8 @@ data class UpdateData(
     /** The installed APK's SHA-256, keyed by its path, size and modification time. */
     val installedDigestKey: String? = null,
     val installedDigest: String? = null,
+    /** An update that stopped for the install permission, to continue once it is on (D-011). */
+    val permissionWait: PermissionWait? = null,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("v", 1)
@@ -46,6 +48,7 @@ data class UpdateData(
         lastResult?.let { put("lastResult", it) }
         installedDigestKey?.let { put("installedDigestKey", it) }
         installedDigest?.let { put("installedDigest", it) }
+        permissionWait?.let { put("permissionWait", JSONObject().apply { put("tag", it.tag); put("sinceUtcMs", it.sinceUtcMs) }) }
     }.toString()
 
     companion object {
@@ -80,6 +83,7 @@ data class UpdateData(
                     lastResult = o.optStringOrNull("lastResult"),
                     installedDigestKey = o.optStringOrNull("installedDigestKey"),
                     installedDigest = o.optStringOrNull("installedDigest"),
+                    permissionWait = o.optJSONObject("permissionWait")?.let { PermissionWait(it.getString("tag"), it.getLong("sinceUtcMs")) },
                 )
             }.getOrDefault(UpdateData())
         }

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -79,6 +80,39 @@ class Updater internal constructor(private val context: Context, private val con
 
     private var job: Job? = null
 
+    /** When this updater was created (UTC epoch milliseconds); sessions created since are its own. */
+    private val startedAt = System.currentTimeMillis()
+
+    /** Whether Android lets this app install packages; refreshed by [recheckPermission]. */
+    private val permitted = MutableStateFlow(canInstall())
+
+    /**
+     * The release an update stopped at for the install permission, once Android allows installs
+     * again and while it is still on offer: the card offers to continue it with one tap (D-011).
+     */
+    val continuable: StateFlow<UpdateRelease?> = combine(store.data, offer, permitted) { d, o, ok ->
+        d.permissionWait?.continueWith(System.currentTimeMillis(), ok, o.available)
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, null)
+
+    /**
+     * Call when the screen with the update card resumes: the user may be back from Android's
+     * install setting, in this process or in a new one if Android stopped the app meanwhile.
+     */
+    fun recheckPermission() {
+        val ok = canInstall()
+        permitted.value = ok
+        if (ok && _state.value == UpdateState.NeedsInstallPermission) _state.value = UpdateState.Idle
+        val wait = store.current().permissionWait ?: return
+        if (!wait.fresh(System.currentTimeMillis())) scope.launch { store.update { it.copy(permissionWait = null) } }
+        else if (ok) {
+            UpdateLog.i("Install permission is on; offering to continue the update to ${wait.tag}")
+            // The "needs your OK" notification may have outlived the process that posted it.
+            if (!_state.value.active) notifier.clear()
+        }
+    }
+
+    private fun canInstall() = context.packageManager.canRequestPackageInstalls()
+
     /**
      * Bytes an update to each release would fetch, by tag (D-007): planned from two small range
      * reads of the release's zip directory (GitHub's download servers, not the rate-limited API)
@@ -106,6 +140,7 @@ class Updater internal constructor(private val context: Context, private val con
     @Volatile private var installing = false
 
     init {
+        scope.launch { abandonLeftoverSessions() }
         scope.launch {
             _state.collect { s ->
                 if (!installing) return@collect
@@ -258,10 +293,17 @@ class Updater internal constructor(private val context: Context, private val con
     private suspend fun doInstall(rel: UpdateRelease) {
         installing = true
         UpdateLog.i("Install of ${rel.tag} (${rel.size} bytes) requested")
-        if (!context.packageManager.canRequestPackageInstalls()) {
+        if (!canInstall()) {
+            // Remembered so the update can continue after the user turns the permission on, even if
+            // Android stops the app while they do (D-011).
+            permitted.value = false
+            store.update { it.copy(permissionWait = PermissionWait(rel.tag, System.currentTimeMillis())) }
+            UpdateLog.i("Install permission is off; waiting for the user to allow it")
             _state.value = UpdateState.NeedsInstallPermission
             return
         }
+        permitted.value = true
+        if (store.current().permissionWait != null) store.update { it.copy(permissionWait = null) }
         val free = runCatching { StatFs(Environment.getDataDirectory().path).availableBytes }.getOrNull()
         if (free != null && free < rel.size + MARGIN) {
             _state.value = UpdateState.Failed("Not enough free space: the update needs about ${formatBytes(rel.size + MARGIN)} and ${formatBytes(free)} is free.")
@@ -336,6 +378,25 @@ class Updater internal constructor(private val context: Context, private val con
         UpdatedReceiver.clearPending(context)
         if (prepared) { prepared = false; runCatching { config.busy.installAbandoned() } }
         _state.value = UpdateState.Failed(message)
+    }
+
+    /**
+     * Install sessions left by an earlier process take space until Android drops them (D-011): at
+     * startup none of this process's installs has begun, so a session never committed is a leftover,
+     * and so is a committed one older than [SESSION_MAX_AGE_MS] whose confirmation was never answered.
+     */
+    private fun abandonLeftoverSessions() {
+        val installer = context.packageManager.packageInstaller
+        val now = System.currentTimeMillis()
+        val sessions = runCatching { installer.mySessions }.onFailure { UpdateLog.w("Couldn't list install sessions", it) }.getOrNull() ?: return
+        for (s in sessions) {
+            if (s.createdMillis >= startedAt) continue // this process's own install, started meanwhile
+            if (s.isCommitted && now - s.createdMillis < SESSION_MAX_AGE_MS) continue
+            val what = "install session ${s.sessionId} (${if (s.isCommitted) "committed" else "never committed"}, ${formatBytes(s.size.coerceAtLeast(0))}, created ${java.time.Instant.ofEpochMilli(s.createdMillis)})"
+            runCatching { installer.abandonSession(s.sessionId) }
+                .onSuccess { UpdateLog.i("Abandoned leftover $what") }
+                .onFailure { UpdateLog.w("Couldn't abandon $what", it) }
+        }
     }
 
     /** Writes the new APK into a PackageInstaller session and checks its SHA-256. Returns the session id. */
@@ -443,6 +504,8 @@ class Updater internal constructor(private val context: Context, private val con
         const val BUFFER = 64 * 1024
         const val MARGIN = 32L * 1024 * 1024
         const val BUSY_TIMEOUT_MS = 30_000L
+        /** A committed session older than this was never confirmed; Android's own confirmation is long gone. */
+        const val SESSION_MAX_AGE_MS = 3_600_000L
         const val TRIES = 5
         const val UI_INTERVAL_NS = 250_000_000L
     }

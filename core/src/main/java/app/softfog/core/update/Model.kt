@@ -92,5 +92,26 @@ sealed interface UpdateState {
     val active: Boolean get() = this is Preparing || this is Downloading || this is Installing
 }
 
+/**
+ * An update the user started that stopped for Android's install permission (D-011). Remembered so
+ * the update card can offer to continue once the permission is on, even when Android stopped the
+ * app while the user changed it. [sinceUtcMs] is when the update stopped (UTC epoch milliseconds).
+ */
+data class PermissionWait(val tag: String, val sinceUtcMs: Long) {
+    /** Still worth offering at [nowMs]: younger than [MAX_AGE_MS] and not from the future (clock change). */
+    fun fresh(nowMs: Long): Boolean = nowMs >= sinceUtcMs && nowMs - sinceUtcMs < MAX_AGE_MS
+
+    /**
+     * The release to offer a one-tap continue for, or null: the wait is [fresh], Android now allows
+     * installs, and the release the user started is still the one on offer.
+     */
+    fun continueWith(nowMs: Long, permitted: Boolean, offered: UpdateRelease?): UpdateRelease? =
+        offered?.takeIf { permitted && fresh(nowMs) && it.tag == tag }
+
+    companion object {
+        const val MAX_AGE_MS = 3_600_000L
+    }
+}
+
 /** A problem with an update that the user should read (never silent). */
 class UpdateException(message: String, cause: Throwable? = null) : Exception(message, cause)

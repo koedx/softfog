@@ -6,6 +6,19 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
+### Highlights
+- After allowing installs in Android's setting, one tap continues the update, even if Android closed the app meanwhile
+- Leftover update files from an unfinished install are cleaned up when the app starts
+
+### Added
+- `Updater.continuable` and `Updater.recheckPermission()`; `UpdateCard` uses both, so apps change nothing (D-011).
+- At startup the updater abandons the app's install sessions that were never committed, or were committed over an hour ago.
+
+### Changed
+- The install-permission texts say "come back to continue" instead of "press back, then tap Update again".
+
 ## [0.5.0] - 2026-12-07
 
 ### Highlights

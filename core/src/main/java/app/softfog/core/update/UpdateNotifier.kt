@@ -61,7 +61,7 @@ internal class UpdateNotifier(private val context: Context, private val config: 
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .build()
             UpdateState.NeedsInstallPermission -> b.setContentTitle("Android needs your OK to update $app")
-                .setContentText("Tap, turn on \"Allow from this source\", press back, then tap Update again.")
+                .setContentText("Tap, turn on \"Allow from this source\", then come back to $app to continue.")
                 .setContentIntent(activity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()), 3))
                 .setAutoCancel(true)
                 .build()

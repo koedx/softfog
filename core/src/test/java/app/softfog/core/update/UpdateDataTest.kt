@@ -18,6 +18,7 @@ class UpdateDataTest {
             lastResult = "Checked: up to date",
             installedDigestKey = "/data/app/base.apk|1|2",
             installedDigest = "d".repeat(64),
+            permissionWait = PermissionWait("dev-b-run5", 1_765_000_000_000),
         )
         assertEquals(d, UpdateData.fromJson(d.toJson()))
         assertEquals(UpdateData(), UpdateData.fromJson(UpdateData().toJson()))

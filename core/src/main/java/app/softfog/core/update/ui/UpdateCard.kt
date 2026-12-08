@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.core.SoftFog
 import app.softfog.core.changelog.BulletLine
@@ -62,6 +63,12 @@ fun UpdateCard(modifier: Modifier = Modifier) {
     val state by updater.state.collectAsStateWithLifecycle()
     val offer by updater.offer.collectAsStateWithLifecycle()
     val estimates by updater.estimates.collectAsStateWithLifecycle()
+    val continuable by updater.continuable.collectAsStateWithLifecycle()
+    // Back from Android's install setting (possibly in a new process): offer to continue (D-011).
+    LifecycleResumeEffect(Unit) {
+        updater.recheckPermission()
+        onPauseOrDispose { }
+    }
     // The download size of the offer, planned once in the background when the card shows it (D-007).
     LaunchedEffect(offer.available?.tag) { offer.available?.let(updater::estimate) }
     val busy = state is UpdateState.Checking || state.active
@@ -139,18 +146,22 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                         updater.dismissFailure()
                         context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()))
                     }) { Text("Open the Android setting") }
-                    Text("Turn on \"Allow from this source\", press back, then tap Update again.", style = MaterialTheme.typography.bodySmall)
+                    Text("Turn on \"Allow from this source\", then come back here to continue.", style = MaterialTheme.typography.bodySmall)
                 }
                 is UpdateState.Failed -> {
                     Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = updater::dismissFailure) { Text("Dismiss") }
                 }
-                UpdateState.Idle -> Unit
+                UpdateState.Idle -> continuable?.let {
+                    Text("Android now lets ${SoftFog.config.appName} install updates: continue where the update stopped.", style = MaterialTheme.typography.bodySmall)
+                }
             }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = updater::checkNow, enabled = !busy) { Text("Check now") }
-                available?.let { rel -> Button(onClick = { install(rel) }, enabled = !busy) { Text("Update to ${rel.label}") } }
+                available?.let { rel -> Button(onClick = { install(rel) }, enabled = !busy) {
+                    Text((if (continuable?.tag == rel.tag) "Continue update to " else "Update to ") + rel.label)
+                } }
                 if (state is UpdateState.Downloading || state is UpdateState.Preparing || state == UpdateState.Installing) OutlinedButton(onClick = updater::cancel) { Text("Cancel") }
             }
             Text(
