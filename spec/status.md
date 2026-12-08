@@ -1,8 +1,17 @@
 # Status
 
-Spec version 0.5.0 · Revision date 2026-12-07. core 0.5.0 is built: bounded busy-hook wait, cancellable confirmation wait, app log hook (D-009); About without repository links (D-008); delta savings wording (D-007, not yet seen on a device); updater with channels and release notes, About with Developer options, What's new and full changelog, licences, update banner. JVM unit tests (rate limiter, delta planner, release ordering and channels, saved state, tap gesture, formatting, config) and lint run in CI with the sample app's release build. First user: amvc 0.0.9, verified on the tablet 2026-12-07 (in-app update from build 31 to 33: delta download, SHA-256 check, Android's confirmation, "updated" notification). tbdm migrates later.
+Spec version 0.5.1 · Revision date 2026-12-08. core 0.5.0 is built: bounded busy-hook wait, cancellable confirmation wait, app log hook (D-009); About without repository links (D-008); delta savings wording (D-007, not yet seen on a device); updater with channels and release notes, About with Developer options, What's new and full changelog, licences, update banner. JVM unit tests (rate limiter, delta planner, release ordering and channels, saved state, tap gesture, formatting, config) and lint run in CI with the sample app's release build. First user: amvc 0.0.9, verified on the tablet 2026-12-07 (in-app update from build 31 to 33: delta download, SHA-256 check, Android's confirmation, "updated" notification). tbdm migrates later.
+
+## Consumers
+Apps that include core and the version each pins. A core release is done when every row shows it, or the row says why not (D-010).
+
+| App | Pins | Updates by | Note |
+|---|---|---|---|
+| amvc | core 0.5.0 (`48b6e8b`) | Dependabot | moved from 0.2.0 on 2026-12-08 |
+| tbdm | core 0.5.0 (`48b6e8b`) | by hand | Dependabot not yet set up |
 
 ## UNVERIFIED claims
+- Dependabot's `gitsubmodule` updates follow the `branch` named in `.gitmodules` (`release`), not the submodule's default branch. Test: the first PR after the next core release targets a `release` commit.
 - GitHub's answers of 304 to `If-None-Match` don't count against the unauthenticated rate limit.
 - AboutLibraries' list survives R8 and resource shrinking in the app (it does in the sample: `raw/aboutlibraries` kept under an obfuscated path).
 - Whether `pm uninstall -k` (keeps app data) followed by a reinstall also clears the EPERM above, so settings survive without a backup. Test: next time an update adds INTERNET, or reproduce with a build that drops and re-adds it.

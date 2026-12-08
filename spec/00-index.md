@@ -1,6 +1,6 @@
 # softfog — spec index
 
-Spec version: 0.5.0 · Revision date: 2026-12-07
+Spec version: 0.5.1 · Revision date: 2026-12-08
 
 The library's own version is `SoftFogCore.VERSION` (semantic) with `SoftFogCore.REVISION_DATE`; the line above is the spec's version. Each topic file states the **current design only** and is edited in place. History lives in `decisions.md` (append-only). Anything not yet confirmed is marked UNVERIFIED where stated and listed in `status.md`.
 

@@ -10,7 +10,9 @@
 AndroidX core, activity-compose, lifecycle-runtime-compose, Compose UI and Material 3 (from the BOM), kotlinx-coroutines, and AboutLibraries' compose-m3 (which brings kotlinx-serialization). HTTP is the platform's `HttpURLConnection`, JSON the platform's `org.json`, storage `SharedPreferences` (D-002). Icons are drawn in `util/Icons.kt`; there is no icon library.
 
 ## How an app includes it
-- Git submodule at `softfog/` (url `https://github.com/koedx/softfog.git`); the app's commit pins the library's commit.
+- Git submodule at `softfog/` (url `https://github.com/koedx/softfog.git`, `branch = release` in `.gitmodules`); the app's commit pins the library's commit.
+- Releases: a commit on `main` that changes `SoftFogCore.VERSION` and passes CI is tagged `core-vX.Y.Z`, and the `release` branch is fast-forwarded to it (CI's `release` job). Commits between version bumps never reach `release`, so a fix only reaches apps with a version bump (D-010).
+- Each app runs Dependabot's `gitsubmodule` updates daily, which opens a PR when `release` moves. The PR is merged by hand with a CHANGELOG line in the app; never auto-merged, since a core version can ask the app to change (the library's `CHANGELOG.md` says what). UNVERIFIED: Dependabot follows the `branch` in `.gitmodules` rather than the default branch.
 - `settings.gradle.kts`: `includeBuild("softfog")`. Dependency: `implementation("app.softfog:core")`; Gradle substitutes the included project.
 - The app applies AboutLibraries' Android plugin (`com.mikepenz.aboutlibraries.plugin.android`, same version as here) so the list covers all its libraries, and keeps the generated raw resource from resource shrinking (`res/raw/keep.xml` with `tools:keep="@raw/aboutlibraries"`).
 - The app's AGP and Kotlin versions must equal softfog's; the app's CI compares the two catalogs and fails with a clear message otherwise.

@@ -50,3 +50,38 @@ jobs:
             echo
             echo "Sample release APK: $(stat -c%s sample/build/outputs/apk/release/sample-release.apk 2>/dev/null || echo '?') bytes"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # A commit that changes SoftFogCore.VERSION and passes is a release: tag it core-vX.Y.Z and
+  # fast-forward the release branch, which apps follow through Dependabot (D-010).
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Tag and publish on the release branch
+        run: |
+          v=$(sed -nE 's/.*const val VERSION = "([^"]+)".*/\1/p' core/src/main/java/app/softfog/core/SoftFog.kt)
+          [ -n "$v" ] || { echo "::error::SoftFogCore.VERSION not found"; exit 1; }
+          tag="core-v$v"
+          # Only a commit that changes VERSION is a release; CI, docs and in-between commits aren't.
+          before='${{ github.event.before }}'
+          if git cat-file -e "$before^{commit}" 2>/dev/null &&
+             ! git diff "$before" "$GITHUB_SHA" -- core/src/main/java/app/softfog/core/SoftFog.kt | grep -qE '^[-+].*const val VERSION'; then
+            echo "VERSION unchanged ($v); no release"
+            exit 0
+          fi
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists; release branch unchanged"
+            exit 0
+          fi
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
+          # Fast-forward only: a push that would move release backwards or sideways is refused.
+          git push origin "$GITHUB_SHA:refs/heads/release"
+          echo "Released $tag ($GITHUB_SHA) on the release branch" | tee -a "$GITHUB_STEP_SUMMARY"
