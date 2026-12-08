@@ -8,7 +8,7 @@ Apps that include core and the version each pins. A core release is done when ev
 | App | Pins | Updates by | Note |
 |---|---|---|---|
 | amvc | core 0.5.0 (`48b6e8b`) | Dependabot | moved from 0.2.0 on 2026-12-08 |
-| tbdm | core 0.5.0 (`48b6e8b`) | by hand | Dependabot not yet set up |
+| tbdm | core 0.5.0 (`48b6e8b`) | Dependabot | set up 2026-12-08 (tbdm D-065) |
 
 ## UNVERIFIED claims
 - Android 10 stops the app when the user changes "Install unknown apps" for it, so the update in progress is lost (the reason for D-011). Test: update amvc in the app with the permission off, `am_kill` in `adb logcat -b events`.
