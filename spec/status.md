@@ -11,7 +11,6 @@ Apps that include core and the version each pins. A core release is done when ev
 | tbdm | core 0.5.0 (`48b6e8b`) | by hand | Dependabot not yet set up |
 
 ## UNVERIFIED claims
-- Dependabot's `gitsubmodule` updates follow the `branch` named in `.gitmodules` (`release`), not the submodule's default branch. Test: the first PR after the next core release targets a `release` commit.
 - GitHub's answers of 304 to `If-None-Match` don't count against the unauthenticated rate limit.
 - AboutLibraries' list survives R8 and resource shrinking in the app (it does in the sample: `raw/aboutlibraries` kept under an obfuscated path).
 - Whether `pm uninstall -k` (keeps app data) followed by a reinstall also clears the EPERM above, so settings survive without a backup. Test: next time an update adds INTERNET, or reproduce with a build that drops and re-adds it.
