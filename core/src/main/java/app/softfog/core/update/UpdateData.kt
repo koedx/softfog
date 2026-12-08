@@ -21,6 +21,8 @@ data class UpdateData(
     val installedDigest: String? = null,
     /** An update that stopped for the install permission, to continue once it is on (D-011). */
     val permissionWait: PermissionWait? = null,
+    /** The install session last committed, until it ends (D-011). */
+    val committed: CommittedSession? = null,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("v", 1)
@@ -48,6 +50,7 @@ data class UpdateData(
         lastResult?.let { put("lastResult", it) }
         installedDigestKey?.let { put("installedDigestKey", it) }
         installedDigest?.let { put("installedDigest", it) }
+        committed?.let { put("committed", JSONObject().apply { put("id", it.id); put("atUtcMs", it.atUtcMs) }) }
         permissionWait?.let { put("permissionWait", JSONObject().apply { put("tag", it.tag); put("sinceUtcMs", it.sinceUtcMs) }) }
     }.toString()
 
@@ -83,6 +86,7 @@ data class UpdateData(
                     lastResult = o.optStringOrNull("lastResult"),
                     installedDigestKey = o.optStringOrNull("installedDigestKey"),
                     installedDigest = o.optStringOrNull("installedDigest"),
+                    committed = o.optJSONObject("committed")?.let { CommittedSession(it.getInt("id"), it.getLong("atUtcMs")) },
                     permissionWait = o.optJSONObject("permissionWait")?.let { PermissionWait(it.getString("tag"), it.getLong("sinceUtcMs")) },
                 )
             }.getOrDefault(UpdateData())

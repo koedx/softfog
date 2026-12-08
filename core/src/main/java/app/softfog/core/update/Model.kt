@@ -113,5 +113,32 @@ data class PermissionWait(val tag: String, val sinceUtcMs: Long) {
     }
 }
 
+/** The install session this app last committed and when (UTC epoch milliseconds), for the leftover cleanup (D-011). */
+data class CommittedSession(val id: Int, val atUtcMs: Long)
+
+/** An install session as the cleanup sees it: its id and whether it was committed. */
+data class SessionSummary(val id: Int, val committed: Boolean)
+
+/**
+ * Which of the app's install sessions to abandon at startup (D-011). Android 10 doesn't say when a
+ * session was created, so age comes from the updater's own record of its last commit. A session
+ * never committed is a leftover; a committed one is kept only while it is the recorded commit and
+ * under [MAX_AGE_MS] old (its confirmation may still be answered). Sessions in [own] belong to an
+ * install of this process and are never touched.
+ */
+object LeftoverSessions {
+    const val MAX_AGE_MS = 3_600_000L
+
+    fun toAbandon(sessions: List<SessionSummary>, last: CommittedSession?, nowMs: Long, own: Set<Int> = emptySet()): List<Int> =
+        sessions.filter { s ->
+            when {
+                s.id in own -> false
+                !s.committed -> true
+                last == null || s.id != last.id -> true
+                else -> nowMs < last.atUtcMs || nowMs - last.atUtcMs >= MAX_AGE_MS
+            }
+        }.map { it.id }
+}
+
 /** A problem with an update that the user should read (never silent). */
 class UpdateException(message: String, cause: Throwable? = null) : Exception(message, cause)

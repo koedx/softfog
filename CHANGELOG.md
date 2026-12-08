@@ -14,7 +14,7 @@ commit by submodule, so each section names what an app must change to move to it
 
 ### Added
 - `Updater.continuable` and `Updater.recheckPermission()`; `UpdateCard` uses both, so apps change nothing (D-011).
-- At startup the updater abandons the app's install sessions that were never committed, or were committed over an hour ago.
+- At startup the updater abandons the app's install sessions that were never committed, and committed ones other than its last commit while that is under an hour old (`LeftoverSessions`, `UpdateData.committed`).
 
 ### Changed
 - The install-permission texts say "come back to continue" instead of "press back, then tap Update again".

@@ -80,8 +80,8 @@ class Updater internal constructor(private val context: Context, private val con
 
     private var job: Job? = null
 
-    /** When this updater was created (UTC epoch milliseconds); sessions created since are its own. */
-    private val startedAt = System.currentTimeMillis()
+    /** Install sessions this process created; the leftover cleanup never touches them. */
+    private val ownSessions: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** Whether Android lets this app install packages; refreshed by [recheckPermission]. */
     private val permitted = MutableStateFlow(canInstall())
@@ -344,6 +344,7 @@ class Updater internal constructor(private val context: Context, private val con
                 UpdatedReceiver.markPending(context, fetched = DeltaPlanner.fetchBytes(attempt), apkSize = rel.size)
                 commit(id)
                 committedSession = id
+                store.update { it.copy(committed = CommittedSession(id, System.currentTimeMillis())) }
                 UpdateLog.i("Committed session $id; waiting for Android's confirmation")
                 _state.value = UpdateState.Installing
                 return
@@ -381,22 +382,22 @@ class Updater internal constructor(private val context: Context, private val con
     }
 
     /**
-     * Install sessions left by an earlier process take space until Android drops them (D-011): at
-     * startup none of this process's installs has begun, so a session never committed is a leftover,
-     * and so is a committed one older than [SESSION_MAX_AGE_MS] whose confirmation was never answered.
+     * Install sessions left by an earlier process take space until Android drops them (D-011):
+     * abandoned at startup by [LeftoverSessions]' rule, each logged with its size.
      */
-    private fun abandonLeftoverSessions() {
+    private suspend fun abandonLeftoverSessions() {
         val installer = context.packageManager.packageInstaller
-        val now = System.currentTimeMillis()
         val sessions = runCatching { installer.mySessions }.onFailure { UpdateLog.w("Couldn't list install sessions", it) }.getOrNull() ?: return
-        for (s in sessions) {
-            if (s.createdMillis >= startedAt) continue // this process's own install, started meanwhile
-            if (s.isCommitted && now - s.createdMillis < SESSION_MAX_AGE_MS) continue
-            val what = "install session ${s.sessionId} (${if (s.isCommitted) "committed" else "never committed"}, ${formatBytes(s.size.coerceAtLeast(0))}, created ${java.time.Instant.ofEpochMilli(s.createdMillis)})"
+        val last = store.current().committed
+        val ids = LeftoverSessions.toAbandon(sessions.map { SessionSummary(it.sessionId, it.isCommitted) }, last, System.currentTimeMillis(), ownSessions)
+        for (s in sessions.filter { it.sessionId in ids }) {
+            val what = "install session ${s.sessionId} (${if (s.isCommitted) "committed" else "never committed"}, ${formatBytes(s.size.coerceAtLeast(0))})"
             runCatching { installer.abandonSession(s.sessionId) }
                 .onSuccess { UpdateLog.i("Abandoned leftover $what") }
                 .onFailure { UpdateLog.w("Couldn't abandon $what", it) }
         }
+        // The record outlives its session once the install finished or was abandoned.
+        if (last != null && sessions.none { it.sessionId == last.id && it.sessionId !in ids }) store.update { it.copy(committed = null) }
     }
 
     /** Writes the new APK into a PackageInstaller session and checks its SHA-256. Returns the session id. */
@@ -406,7 +407,7 @@ class Updater internal constructor(private val context: Context, private val con
             setAppPackageName(context.packageName)
             setSize(rel.size)
         }
-        val id = installer.createSession(params)
+        val id = installer.createSession(params).also { ownSessions += it }
         val session = installer.openSession(id)
         try {
             val md = MessageDigest.getInstance("SHA-256")
@@ -504,8 +505,6 @@ class Updater internal constructor(private val context: Context, private val con
         const val BUFFER = 64 * 1024
         const val MARGIN = 32L * 1024 * 1024
         const val BUSY_TIMEOUT_MS = 30_000L
-        /** A committed session older than this was never confirmed; Android's own confirmation is long gone. */
-        const val SESSION_MAX_AGE_MS = 3_600_000L
         const val TRIES = 5
         const val UI_INTERVAL_NS = 250_000_000L
     }
