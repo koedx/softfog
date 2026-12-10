@@ -66,7 +66,12 @@ data class AppVersion(
     /** Full or short commit hash; empty for a local build. */
     val commit: String = "",
 ) {
-    val hud: String get() = "v$name · $revisionDate"
+    /**
+     * The HUD line every app shows in its main UI, never cut off: "v0.5.12 (66) · 2026-12-09",
+     * "(local)" for a local build. The run tells dev builds of one version apart without opening
+     * About, which keeps the commit (D-012).
+     */
+    val hud: String get() = "v$name (${if (run > 0) run.toString() else "local"}) · $revisionDate"
     val shortCommit: String get() = commit.take(7)
 }
 

@@ -11,7 +11,8 @@ class ConfigTest {
     @Test fun `derived values`() {
         val c = cfg()
         assertEquals("https://github.com/koedx/amvc", c.sourceUrl)
-        assertEquals("v0.0.9 · 2026-12-06", c.version.hud)
+        assertEquals("v0.0.9 (52) · 2026-12-06", c.version.hud)
+        assertEquals("v0.0.9 (local) · 2026-12-06", AppVersion("0.0.9", "2026-12-06", 0).hud)
         assertEquals("0123456", c.version.shortCommit)
     }
 

@@ -26,7 +26,7 @@ Passed once to `SoftFog.init(app, config)` from `Application.onCreate`.
 |---|---|
 | `appName` | Shown in titles and notifications |
 | `icon` | Monochrome vector drawable: notification small icon and About header |
-| `version` | `AppVersion(name = APP_VERSION, revisionDate = REVISION_DATE, run = BUILD_RUN, commit)`; run 0 and empty commit for local builds |
+| `version` | `AppVersion(name = APP_VERSION, revisionDate = REVISION_DATE, run = BUILD_RUN, commit)`; run 0 and empty commit for local builds. `version.hud` is the line apps show in their main UI (a footer or similar that is always visible, never cut off): `v0.5.12 (66) · 2026-12-09`, `(local)` for run 0 (D-012) |
 | `repo` | GitHub `owner/name`; releases and the source link |
 | `apks` | `ApkVariant(glob, abis)` list, most specific first (below) |
 | `license` | `AppLicense(spdx, holder, textAsset)`: the app's own licence |
