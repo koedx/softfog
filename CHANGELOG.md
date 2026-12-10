@@ -6,6 +6,14 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Highlights
+- The version line in an app's main screen shows the build number too, e.g. v0.5.12 (66) · 2026-12-09, so you can tell which install you're on without opening About
+
+### Changed
+- `AppVersion.hud` is `v<name> (<run>) · <revisionDate>`, `(local)` for run 0 (D-012). Apps that show it change nothing; an app that builds its own HUD string should use `version.hud` instead, in its main UI and never cut off.
+
 ## [0.6.0] - 2026-12-08
 
 ### Highlights
