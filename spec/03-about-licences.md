@@ -1,5 +1,8 @@
 # About, Developer options and licences
 
+## App header (D-012)
+Each app shows one version line in its own header: "v0.0.11 · 2026-12-08" (`AppVersion.hud`). Off the Stable channel, and in a local build, it names the build: "v0.0.11 · run44 · 2026-12-08" (`AppVersion.hud(true)`, "local build" when the run is 0). Compose screens call `rememberHudText()`, which follows the channel as the user changes it. A Stable release is the promoted dev APK unchanged, so the APK can't know whether it is Stable; the channel decides. Logs and reports keep the full build line regardless.
+
 ## About screen (`AboutScreen(onBack, onLicenses, showSchedule)`)
 From top to bottom:
 - Header: app icon and name; "Version 0.0.9 · 2026-12-06" (APP_VERSION and REVISION_DATE together); "Build 52 · commit abc1234" or "Local build". Tapping this block is the Developer options gesture.

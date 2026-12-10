@@ -6,6 +6,14 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Highlights
+- The app's header names the build (run number) when following the Dev channel
+
+### Added
+- `rememberHudText()` and `hudShowsBuild()`, `AppVersion.build` and `AppVersion.hud(withBuild)`, `Updater.channel` (D-012). Apps use `rememberHudText()` for their header line.
+
 ## [0.6.0] - 2026-12-08
 
 ### Highlights

@@ -67,6 +67,14 @@ data class AppVersion(
     val commit: String = "",
 ) {
     val hud: String get() = "v$name · $revisionDate"
+    /** "run44", or "local build" for a build made outside CI. */
+    val build: String get() = if (run > 0) "run$run" else "local build"
+
+    /**
+     * The header line: "v0.0.11 · 2026-12-08", with the build ("v0.0.11 · run44 · 2026-12-08")
+     * when [withBuild]. Compose screens use [app.softfog.core.about.rememberHudText] (D-012).
+     */
+    fun hud(withBuild: Boolean): String = if (withBuild) "v$name · $build · $revisionDate" else hud
     val shortCommit: String get() = commit.take(7)
 }
 

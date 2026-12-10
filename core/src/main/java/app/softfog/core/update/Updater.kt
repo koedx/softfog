@@ -83,6 +83,10 @@ class Updater internal constructor(private val context: Context, private val con
     /** Install sessions this process created; the leftover cleanup never touches them. */
     private val ownSessions: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** The update channel the user chose (Stable unless Developer options set another). */
+    val channel: StateFlow<UpdateChannel> = store.data.map { it.channel }.distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, store.current().channel)
+
     /** Whether Android lets this app install packages; refreshed by [recheckPermission]. */
     private val permitted = MutableStateFlow(canInstall())
 
