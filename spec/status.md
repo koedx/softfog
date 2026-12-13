@@ -1,6 +1,6 @@
 # Status
 
-Spec version 0.7.0 · Revision date 2026-12-10. core 0.7.0: the HUD shows the CI run (D-012). core 0.6.0: continue an update after the install permission is granted, leftover install sessions abandoned at startup (D-011). core 0.5.0 is built: bounded busy-hook wait, cancellable confirmation wait, app log hook (D-009); About without repository links (D-008); delta savings wording (D-007, not yet seen on a device); updater with channels and release notes, About with Developer options, What's new and full changelog, licences, update banner. JVM unit tests (rate limiter, delta planner, release ordering and channels, saved state, tap gesture, formatting, config) and lint run in CI with the sample app's release build. First user: amvc 0.0.9, verified on the tablet 2026-12-07 (in-app update from build 31 to 33: delta download, SHA-256 check, Android's confirmation, "updated" notification). tbdm migrates later.
+Spec version 0.8.0 · Revision date 2026-12-13. core 0.8.0: the app tries to reopen itself after an in-app update (D-013), not yet tried on a device. core 0.7.0: the HUD shows the CI run (D-012). core 0.6.0: continue an update after the install permission is granted, leftover install sessions abandoned at startup (D-011). core 0.5.0 is built: bounded busy-hook wait, cancellable confirmation wait, app log hook (D-009); About without repository links (D-008); delta savings wording (D-007, not yet seen on a device); updater with channels and release notes, About with Developer options, What's new and full changelog, licences, update banner. JVM unit tests (rate limiter, delta planner, release ordering and channels, saved state, tap gesture, formatting, config) and lint run in CI with the sample app's release build. First user: amvc 0.0.9, verified on the tablet 2026-12-07 (in-app update from build 31 to 33: delta download, SHA-256 check, Android's confirmation, "updated" notification). tbdm migrates later.
 
 ## Consumers
 Apps that include core and the version each pins. A core release is done when every row shows it, or the row says why not (D-010).
@@ -11,6 +11,9 @@ Apps that include core and the version each pins. A core release is done when ev
 | tbdm | core 0.7.0 (`7c25979`) | Dependabot | moved by hand 2026-12-10 for the HUD with the build run (tbdm D-078) |
 
 ## UNVERIFIED claims
+- After a self-update on Android 10 and 11, Android delivers the install result to the new version's `InstallResultActivity` and lets it open the app (D-013). Test: update tbdm or amvc in the app on the tablet and the phone; Diagnostics shows "Reopened after the update to X: Result".
+- Android 10 doesn't offer Display over other apps on the Score 7T because it is a low-RAM device (D-013). Test: the update card shows the "doesn't offer" line, or `adb -s emulator-5554 shell getprop ro.config.low_ram`.
+- On Android 14+ the creator opt-in (`MODE_BACKGROUND_ACTIVITY_START_ALLOWED`) is enough for the install result's start (D-013). Test: an Android 14+ device, when one is used.
 - Android 10 stops the app when the user changes "Install unknown apps" for it, so the update in progress is lost (the reason for D-011). Test: update amvc in the app with the permission off, `am_kill` in `adb logcat -b events`.
 - The one-tap continue and the leftover-session cleanup work on the tablet (D-011). Test: amvc after moving to core 0.6.0.
 - GitHub's answers of 304 to `If-None-Match` don't count against the unauthenticated rate limit.

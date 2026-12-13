@@ -65,8 +65,11 @@ fun UpdateCard(modifier: Modifier = Modifier) {
     val estimates by updater.estimates.collectAsStateWithLifecycle()
     val continuable by updater.continuable.collectAsStateWithLifecycle()
     // Back from Android's install setting (possibly in a new process): offer to continue (D-011).
+    // Whether the app reopens itself after an update (D-013); rechecked when back from Android's setting.
+    var reopen by remember { mutableStateOf(updater.reopenSupport()) }
     LifecycleResumeEffect(Unit) {
         updater.recheckPermission()
+        reopen = updater.reopenSupport()
         onPauseOrDispose { }
     }
     // The download size of the offer, planned once in the background when the card shows it (D-007).
@@ -168,6 +171,10 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                 "The update is rebuilt from the installed app plus only what changed, and checked against GitHub's SHA-256 before Android installs it.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(reopen.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (reopen.canOffer) TextButton(onClick = { runCatching { context.startActivity(updater.overlaySettingsIntent()) } }) {
+                Text("Allow Display over other apps")
+            }
             val l = data.limits
             Text(
                 "GitHub requests left: ${l.remaining ?: "not known yet"}" + (l.resetAtSec?.let { " · window resets ${LocalTime.dateTime(it * 1000)}" } ?: ""),

@@ -6,6 +6,20 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
+### Highlights
+- After an update the app tries to reopen by itself, instead of leaving you to find it in Recents
+- If it can't, the "updated" notification pops up on screen with an Open button
+
+### Added
+- `InstallResultActivity`: receives Android's install answer while the app is on screen and opens the new version on success (D-013).
+- With Display over other apps allowed (button on the update card), the new version opens itself; core declares `SYSTEM_ALERT_WINDOW` (remove it with `tools:node="remove"` if an app doesn't want it).
+- `Updater.reopenSupport()` (`ReopenSupport`, `ReopenRecord`, `ReopenHow`) and `Updater.overlaySettingsIntent()` for an app's self-check.
+
+### Changed
+- The "updated" notification uses the high-importance channel `softfog_updated` with an Open action and is withdrawn once the app is open; the old `softfog_updates` channel is deleted. Apps change nothing beyond moving the submodule pointer.
+
 ## [0.7.0] - 2026-12-10
 
 ### Highlights

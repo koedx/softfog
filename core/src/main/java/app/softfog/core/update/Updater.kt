@@ -1,5 +1,6 @@
 package app.softfog.core.update
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import app.softfog.core.SoftFog
 import app.softfog.core.SoftFogConfig
 import app.softfog.core.SoftFogCore
 import app.softfog.core.util.LocalTime
@@ -470,12 +472,35 @@ class Updater internal constructor(private val context: Context, private val con
         }
     }
 
+    /**
+     * Commits the session. With the app on screen, Android's answer goes to [InstallResultActivity],
+     * which may reopen the new version after a success (D-013); otherwise to the receiver, so a
+     * refused background start can't swallow a failure or the confirmation.
+     */
     private fun commit(sessionId: Int) {
-        val intent = Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-        val pi = PendingIntent.getBroadcast(context, sessionId, intent, flags)
+        val pi = if (SoftFog.onScreen) {
+            val intent = Intent(context, InstallResultActivity::class.java).setPackage(context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            val options = if (Build.VERSION.SDK_INT >= 34) {
+                // Lets Android's own send of this PendingIntent start the activity on Android 14+ (UNVERIFIED there).
+                ActivityOptions.makeBasic().setPendingIntentCreatorBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle()
+            } else null
+            UpdateLog.i("Committing with the result to an activity (the app is on screen)")
+            PendingIntent.getActivity(context, sessionId, intent, flags, options)
+        } else {
+            UpdateLog.i("Committing with the result to a receiver (the app isn't on screen)")
+            PendingIntent.getBroadcast(context, sessionId, Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName), flags)
+        }
         context.packageManager.packageInstaller.openSession(sessionId).use { it.commit(pi.intentSender) }
     }
+
+    /** Whether the app can reopen itself after an update here, and what happened last time (D-013). */
+    fun reopenSupport(): ReopenSupport =
+        ReopenSupport(Reopen.overlayAvailable(context), Reopen.overlayGranted(context), Reopen.last(context))
+
+    /** Android's Display over other apps page for this app, which lets the new version reopen itself. */
+    fun overlaySettingsIntent(): Intent = Reopen.overlaySettings(context)
 
     /** Called by [InstallResultReceiver] when Android reports the install failed or was declined. */
     internal fun installFailed(message: String) {
