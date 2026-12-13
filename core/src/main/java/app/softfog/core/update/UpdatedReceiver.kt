@@ -12,9 +12,10 @@ import app.softfog.core.SoftFog
 
 /**
  * After the in-app updater replaces the app, Android stops it and doesn't reopen it, and an app may
- * not open its own screen from the background (Android 10+). This receiver runs in the new version
- * and posts a notification that opens the app. It only speaks after an update the app started
- * itself, never after an install through adb or apkdelta.
+ * not open its own screen from the background (Android 10+). This receiver runs in the new version:
+ * with Display over other apps allowed it opens the app, and it posts a notification that opens it
+ * (withdrawn once the app is open, D-013). It only acts after an update the app started itself,
+ * never after an install through adb or apkdelta.
  */
 class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -25,8 +26,18 @@ class UpdatedReceiver : BroadcastReceiver() {
         UpdateLog.i("Package replaced, now ${config.version.name} (build ${config.version.run}); started by the in-app updater: ${pending.set}; fetched ${pending.fetched} of ${pending.apkSize} bytes; notifications enabled: ${manager.areNotificationsEnabled()}")
         if (!pending.set) return
         manager.cancel(UpdateNotifier.ID) // the progress notification outlived the old process
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_DEFAULT))
-        val launch = SoftFog.launchIntent(context)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Reopen.reopenedRecently(context)) { UpdateLog.i("Already reopened by the install result; no notification"); return }
+        Reopen.await(context)
+        // Display over other apps lets the new version open itself, unless the install result already did (D-013).
+        if (Reopen.overlayGranted(context) && !Reopen.attemptedRecently(context)) Reopen.launch(context, ReopenHow.Overlay)
+        // The notification stays the fallback; the app withdraws it when it opens.
+        runCatching { manager.deleteNotificationChannel(OLD_CHANNEL) }
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, "App updated", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Shows on screen after an update so you can reopen the app with one tap"
+            },
+        )
+        val launch = SoftFog.launchIntent(context)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.putExtra(Reopen.EXTRA_FROM_NOTIFICATION, true)
         val open = launch?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
         val saved = DeltaText.updated(pending.apkSize, pending.fetched)
         val text = listOfNotNull(saved?.let { "$it." }, "Tap to open it.", config.updatedNote).joinToString(" ")
@@ -37,18 +48,24 @@ class UpdatedReceiver : BroadcastReceiver() {
                     .setSmallIcon(config.icon)
                     .setContentTitle("${config.appName} updated to ${config.version.name}" + if (config.version.run > 0) " (build ${config.version.run})" else "")
                     .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_STATUS)
                     .setContentIntent(open)
+                    .apply { open?.let { addAction(0, "Open", it) } }
                     .setAutoCancel(true)
                     .build(),
             )
-        }
-        UpdateLog.i("Posted the updated notification")
+        }.onSuccess { UpdateLog.i("Posted the updated notification") }
+            .onFailure { UpdateLog.w("Couldn't post the updated notification", it) }
     }
 
     // Written with commit, not apply: the process is about to be replaced, and the flag must be on disk first.
     companion object {
-        const val CHANNEL = "softfog_updates"
-        private const val NOTIFICATION_ID = 0x50F8
+        /** High importance, so it shows on screen (D-013); replaces [OLD_CHANNEL]. */
+        const val CHANNEL = "softfog_updated"
+        private const val OLD_CHANNEL = "softfog_updates"
+        internal const val NOTIFICATION_ID = 0x50F8
         private const val PREFS = "softfog_updater"
         private const val KEY = "pending"
 

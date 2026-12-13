@@ -19,7 +19,13 @@ object SoftFog {
         check(_config == null) { "SoftFog.init was called twice" }
         _config = config
         _updater = Updater(app.applicationContext, config)
+        app.registerActivityLifecycleCallbacks(tracker)
     }
+
+    private val tracker = app.softfog.core.update.Reopen.Tracker()
+
+    /** True while one of the app's activities is started (visible). */
+    internal val onScreen: Boolean get() = tracker.started > 0
 
     val config: SoftFogConfig get() = _config ?: error("SoftFog.init was not called from Application.onCreate")
     val updater: Updater get() = _updater ?: error("SoftFog.init was not called from Application.onCreate")
@@ -33,6 +39,6 @@ object SoftFog {
 
 /** This library's own version, shown on the About screen. */
 object SoftFogCore {
-    const val VERSION = "0.7.0"
-    const val REVISION_DATE = "2026-12-10"
+    const val VERSION = "0.8.0"
+    const val REVISION_DATE = "2026-12-13"
 }
