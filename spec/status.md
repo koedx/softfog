@@ -8,7 +8,7 @@ Apps that include core and the version each pins. A core release is done when ev
 | App | Pins | Updates by | Note |
 |---|---|---|---|
 | amvc | core 0.6.0 (`305d02b`) | Dependabot | moved by hand 2026-12-08 for a tablet test (amvc D-070) |
-| tbdm | core 0.7.0 (`7c25979`) | Dependabot | moved by hand 2026-12-10 for the HUD with the build run (tbdm D-078) |
+| tbdm | core 0.8.0 (`1db31e0`) | Dependabot | moved by hand 2026-12-13 for the reopen line in its self-check (tbdm D-117) |
 
 ## UNVERIFIED claims
 - After a self-update on Android 10 and 11, Android delivers the install result to the new version's `InstallResultActivity` and lets it open the app (D-013). Test: update tbdm or amvc in the app on the tablet and the phone; Diagnostics shows "Reopened after the update to X: Result".
