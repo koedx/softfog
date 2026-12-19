@@ -16,7 +16,7 @@ The library's own version is `SoftFogCore.VERSION` (semantic) with `SoftFogCore.
 Release conventions shared with apkdelta (tag formats, digests, promotion, version bumps): koedx/apkdelta `docs/design.md`, Release conventions.
 
 ## Versions
-- core 0.9.0 (2026-12-19): optional silent installs through Shizuku (D-014).
+- core 0.9.0 (2026-12-19): optional silent installs through Shizuku (D-014); installers over adb can prepare the app first (D-015).
 - core 0.8.0 (2026-12-13): after an in-app update the app tries to reopen itself (install result to an activity, Display over other apps), with a pop-up "updated" notification as the fallback (D-013).
 - core 0.7.0 (2026-12-10): `AppVersion.hud` shows the CI run, `v0.5.12 (66) · 2026-12-09` (D-012).
 - core 0.6.0 (2026-12-08): continue an update with one tap after granting the install permission; leftover install sessions abandoned at startup (D-011).

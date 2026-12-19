@@ -40,6 +40,17 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- apd (or another installer over adb) asks the app to get ready before replacing it (D-015). Only the shell user holds INSTALL_PACKAGES. Keep the name. -->
+        <receiver
+            android:name="app.softfog.core.update.PrepareUpdateReceiver"
+            android:exported="true"
+            android:permission="android.permission.INSTALL_PACKAGES">
+            <intent-filter>
+                <action android:name="app.softfog.core.PREPARE_UPDATE" />
+                <action android:name="app.softfog.core.UPDATE_ABANDONED" />
+            </intent-filter>
+        </receiver>
+
         <!-- After an in-app update: tells the user the app was updated and offers to open it. -->
         <receiver
             android:name="app.softfog.core.update.UpdatedReceiver"
