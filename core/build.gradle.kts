@@ -22,6 +22,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // The Shizuku install service's interface (D-014).
+        aidl = true
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -41,6 +43,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.aboutlibraries.compose.m3)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
 }

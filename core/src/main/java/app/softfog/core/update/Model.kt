@@ -85,11 +85,13 @@ sealed interface UpdateState {
     data class Downloading(val done: Long, val total: Long, val bytesPerSecond: Long, val etaSeconds: Long?, val note: String, val apkSize: Long = 0) : UpdateState
     /** Committed; Android shows its own confirmation, then replaces the app. */
     data object Installing : UpdateState
+    /** Handed to Shizuku (D-014): Android installs it with no confirmation, then restarts the app. */
+    data object InstallingSilently : UpdateState
     data object NeedsInstallPermission : UpdateState
     data class Failed(val message: String) : UpdateState
 
     /** An install is under way: the app should not start long work. */
-    val active: Boolean get() = this is Preparing || this is Downloading || this is Installing
+    val active: Boolean get() = this is Preparing || this is Downloading || this is Installing || this is InstallingSilently
 }
 
 /**

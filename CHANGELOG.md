@@ -6,6 +6,14 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-19
+
+### Highlights
+- Updates can install without Android's confirmation when Shizuku is running: turn on "Install silently with Shizuku" on the update card
+
+### Added
+- `Updater.setShizuku`, `Updater.shizukuStatus()`, `Updater.requestShizuku()`, `ShizukuStatus`, `UpdateState.InstallingSilently`, `ShizukuSetting` (D-014). Dependencies `dev.rikka.shizuku:api` and `:provider` 13.1.5 (MIT). Apps change nothing beyond the submodule pointer; an app whose `when` over `UpdateState` is exhaustive adds `InstallingSilently`, and an app with its own settings screen may show `ShizukuSetting`.
+
 ## [0.8.0] - 2026-12-13
 
 ### Highlights
