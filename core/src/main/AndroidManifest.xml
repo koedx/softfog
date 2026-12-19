@@ -11,7 +11,21 @@
     <!-- Optional: when the user allows Display over other apps, the new version reopens itself after an update (D-013). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Optional silent installs (D-014): lets the updater see whether Shizuku is installed (Android 11+ package visibility). -->
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
     <application>
+        <!-- Shizuku hands its binder to the app through this provider (D-014). Keep the authority. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- PackageInstaller's answer and the progress notification's Cancel. -->
         <receiver
             android:name="app.softfog.core.update.InstallResultReceiver"
@@ -25,6 +39,17 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- apd (or another installer over adb) asks the app to get ready before replacing it (D-015). Only the shell user holds INSTALL_PACKAGES. Keep the name. -->
+        <receiver
+            android:name="app.softfog.core.update.PrepareUpdateReceiver"
+            android:exported="true"
+            android:permission="android.permission.INSTALL_PACKAGES">
+            <intent-filter>
+                <action android:name="app.softfog.core.PREPARE_UPDATE" />
+                <action android:name="app.softfog.core.UPDATE_ABANDONED" />
+            </intent-filter>
+        </receiver>
 
         <!-- After an in-app update: tells the user the app was updated and offers to open it. -->
         <receiver

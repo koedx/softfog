@@ -1,6 +1,7 @@
 package app.softfog.core.update.ui
 
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import app.softfog.core.update.DeltaText
 import android.Manifest
 import android.content.Intent
@@ -143,6 +144,10 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                     Text("No confirmation screen? Open it again, or Cancel.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = { updater.reopenConfirmation() }) { Text("Open the confirmation") }
                 }
+                UpdateState.InstallingSilently -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Installing through Shizuku: no confirmation needed. The app restarts in a moment.", style = MaterialTheme.typography.bodySmall)
+                }
                 UpdateState.NeedsInstallPermission -> {
                     Text("Android needs your OK once to let ${SoftFog.config.appName} install updates.", color = MaterialTheme.colorScheme.error)
                     Button(onClick = {
@@ -175,6 +180,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
             if (reopen.canOffer) TextButton(onClick = { runCatching { context.startActivity(updater.overlaySettingsIntent()) } }) {
                 Text("Allow Display over other apps")
             }
+            ShizukuSetting()
             val l = data.limits
             Text(
                 "GitHub requests left: ${l.remaining ?: "not known yet"}" + (l.resetAtSec?.let { " · window resets ${LocalTime.dateTime(it * 1000)}" } ?: ""),
@@ -203,5 +209,35 @@ fun UpdateScheduleSetting(modifier: Modifier = Modifier) {
                 "(GitHub allows 60 an hour per network address). \"Check now\" always works until GitHub's limit is used up.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Silent installs through Shizuku (D-014): the switch, Shizuku's state in one line, and a button
+ * that asks Shizuku for its permission. Rechecked whenever the screen resumes.
+ */
+@Composable
+fun ShizukuSetting(modifier: Modifier = Modifier) {
+    val updater = SoftFog.updater
+    val data by updater.store.data.collectAsStateWithLifecycle()
+    var status by remember { mutableStateOf(updater.shizukuStatus()) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LifecycleResumeEffect(Unit) {
+        status = updater.shizukuStatus()
+        onPauseOrDispose { }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Install silently with Shizuku", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = data.shizuku, onCheckedChange = { updater.setShizuku(it) })
+        }
+        Text(
+            if (data.shizuku) status.text + if (status != app.softfog.core.update.ShizukuStatus.Ready) "; until then Android asks as usual" else ""
+            else "Off: Android asks you to confirm each update",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (data.shizuku && status == app.softfog.core.update.ShizukuStatus.NoPermission) TextButton(onClick = {
+            scope.launch { updater.requestShizuku(); status = updater.shizukuStatus() }
+        }) { Text("Allow in Shizuku") }
     }
 }

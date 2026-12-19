@@ -11,6 +11,7 @@ coroutines = "1.11.0"
 aboutLibraries = "15.3.0"
 junit = "4.13.2"
 orgJson = "20260814"
+shizuku = "13.1.5"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -21,6 +22,9 @@ androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 aboutlibraries-compose-m3 = { group = "com.mikepenz", name = "aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
+# Optional silent installs through Shizuku (D-014): the API and the provider that hands over its binder.
+shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
+shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 # Android ships org.json; unit tests on the JVM need the real classes instead of android.jar's stubs.
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }

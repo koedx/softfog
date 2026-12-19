@@ -9,6 +9,8 @@ data class UpdateData(
     val channel: UpdateChannel = UpdateChannel.Stable,
     /** The hidden Developer options section is shown (unlocked by tapping the version line). */
     val devOptions: Boolean = false,
+    /** Install updates silently through Shizuku when it is running and allowed (D-014); off by default. */
+    val shizuku: Boolean = false,
     val limits: LimitState = LimitState(),
     /** ETag of the last release list, so the next request can be answered with 304. */
     val etag: String? = null,
@@ -29,6 +31,7 @@ data class UpdateData(
         put("schedule", schedule.name)
         put("channel", channel.name)
         put("devOptions", devOptions)
+        put("shizuku", shizuku)
         put("limits", JSONObject().apply {
             put("lastCheckAt", limits.lastCheckAt)
             put("lastSilentAt", limits.lastSilentAt)
@@ -67,6 +70,7 @@ data class UpdateData(
                     schedule = UpdateSchedule.of(o.optString("schedule")),
                     channel = UpdateChannel.of(o.optString("channel")),
                     devOptions = o.optBoolean("devOptions", false),
+                    shizuku = o.optBoolean("shizuku", false),
                     limits = LimitState(
                         lastCheckAt = l.optLong("lastCheckAt"),
                         lastSilentAt = l.optLong("lastSilentAt"),

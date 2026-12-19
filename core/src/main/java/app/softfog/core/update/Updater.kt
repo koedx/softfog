@@ -143,6 +143,8 @@ class Updater internal constructor(private val context: Context, private val con
 
     init {
         scope.launch { abandonLeftoverSessions() }
+        // A silent install's staged APK left by an earlier process (D-014): never needed again.
+        scope.launch { if (silentFile.delete()) UpdateLog.i("Deleted a staged update left by an earlier process") }
         scope.launch {
             _state.collect { s ->
                 if (!installing) return@collect
@@ -186,6 +188,15 @@ class Updater internal constructor(private val context: Context, private val con
     fun setSchedule(schedule: UpdateSchedule) = scope.launch { store.update { it.copy(schedule = schedule) } }
 
     fun setChannel(channel: UpdateChannel) = scope.launch { store.update { it.copy(channel = channel) } }
+
+    /** Silent installs through Shizuku (D-014): used for an install only when [shizukuStatus] is Ready. */
+    fun setShizuku(on: Boolean) = scope.launch { store.update { it.copy(shizuku = on) } }
+
+    /** Shizuku's state now: installed, running, allowed (D-014). Cheap; call when a screen shows it. */
+    fun shizukuStatus(): ShizukuStatus = ShizukuInstall.status(context)
+
+    /** Asks Shizuku for its permission; Shizuku shows its own dialog. True once allowed. */
+    suspend fun requestShizuku(): Boolean = ShizukuInstall.requestPermission()
 
     /** Shows the Developer options section (D-003). */
     fun showDevOptions() = scope.launch { store.update { it.copy(devOptions = true) } }
@@ -295,7 +306,10 @@ class Updater internal constructor(private val context: Context, private val con
     private suspend fun doInstall(rel: UpdateRelease) {
         installing = true
         UpdateLog.i("Install of ${rel.tag} (${rel.size} bytes) requested")
-        if (!canInstall()) {
+        // Silent install (D-014): only when the user turned it on and Shizuku is running and allowed.
+        val silent = store.current().shizuku && ShizukuInstall.status(context) == ShizukuStatus.Ready
+        if (store.current().shizuku && !silent) UpdateLog.i("Silent install is on but ${ShizukuInstall.status(context).text}; using Android's installer")
+        if (!silent && !canInstall()) {
             // Remembered so the update can continue after the user turns the permission on, even if
             // Android stops the app while they do (D-011).
             permitted.value = false
@@ -304,7 +318,7 @@ class Updater internal constructor(private val context: Context, private val con
             _state.value = UpdateState.NeedsInstallPermission
             return
         }
-        permitted.value = true
+        permitted.value = canInstall()
         if (store.current().permissionWait != null) store.update { it.copy(permissionWait = null) }
         val free = runCatching { StatFs(Environment.getDataDirectory().path).availableBytes }.getOrNull()
         if (free != null && free < rel.size + MARGIN) {
@@ -327,6 +341,37 @@ class Updater internal constructor(private val context: Context, private val con
             var attempt = plan ?: DeltaPlanner.full(rel.size)
             var note = if (plan != null) "Fetching only what changed" else "Downloading the whole APK (the delta couldn't be planned)"
             while (true) {
+                if (silent) {
+                    val file = try {
+                        UpdateLog.i("Staging for Shizuku: $note; fetching ${DeltaPlanner.fetchBytes(attempt)} of ${rel.size} bytes")
+                        stageFile(rel, attempt, note)
+                    } catch (e: UpdateException) {
+                        if (attempt.any { it.kind == SegmentKind.Copy }) {
+                            attempt = DeltaPlanner.full(rel.size)
+                            note = "The rebuilt APK didn't verify (${e.message}); downloading the whole APK"
+                            continue
+                        } else throw e
+                    }
+                    try {
+                        if (!askApp()) return
+                        if (installSilently(file, attempt, rel)) return
+                        // Shizuku couldn't be reached: the verified file goes to Android's installer instead.
+                        if (!canInstall()) {
+                            abandoned("Shizuku couldn't be reached and Android's install permission is off; nothing was installed.")
+                            return
+                        }
+                        val id = stageFromFile(file, rel)
+                        UpdatedReceiver.markPending(context, fetched = DeltaPlanner.fetchBytes(attempt), apkSize = rel.size)
+                        commit(id)
+                        committedSession = id
+                        store.update { it.copy(committed = CommittedSession(id, System.currentTimeMillis())) }
+                        UpdateLog.i("Committed session $id; waiting for Android's confirmation")
+                        _state.value = UpdateState.Installing
+                        return
+                    } finally {
+                        file.delete()
+                    }
+                }
                 val id = try {
                     UpdateLog.i("Staging: $note; fetching ${DeltaPlanner.fetchBytes(attempt)} of ${rel.size} bytes")
                     stage(rel, attempt, note)
@@ -412,6 +457,96 @@ class Updater internal constructor(private val context: Context, private val con
         val id = installer.createSession(params).also { ownSessions += it }
         val session = installer.openSession(id)
         try {
+            session.openWrite("base.apk", 0, rel.size).use { out ->
+                write(rel, plan, note, out)
+                session.fsync(out)
+            }
+            id
+        } catch (e: Throwable) {
+            runCatching { session.abandon() }
+            throw e
+        } finally {
+            session.close()
+        }
+    }
+
+    /** The staged APK for a silent install (D-014), in the app's cache; deleted after the install. */
+    private val silentFile get() = java.io.File(context.cacheDir, "softfog-update.apk")
+
+    /** Writes the new APK into [silentFile] and checks its SHA-256. */
+    private suspend fun stageFile(rel: UpdateRelease, plan: List<Segment>, note: String): java.io.File = withContext(Dispatchers.IO) {
+        val f = silentFile
+        try {
+            java.io.FileOutputStream(f).use { out ->
+                write(rel, plan, note, out)
+                out.fd.sync()
+            }
+            f
+        } catch (e: Throwable) {
+            f.delete()
+            throw e
+        }
+    }
+
+    /** Copies an already verified [file] into a PackageInstaller session, checking it again. */
+    private suspend fun stageFromFile(file: java.io.File, rel: UpdateRelease): Int = withContext(Dispatchers.IO) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(rel.size)
+        }
+        val id = installer.createSession(params).also { ownSessions += it }
+        installer.openSession(id).use { session ->
+            try {
+                val md = MessageDigest.getInstance("SHA-256")
+                session.openWrite("base.apk", 0, rel.size).use { out ->
+                    file.inputStream().use { input ->
+                        val buf = ByteArray(BUFFER)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n); md.update(buf, 0, n)
+                        }
+                    }
+                    if (md.digest().joinToString("") { "%02x".format(it) } != rel.sha256) throw UpdateException("checksum differs from GitHub's")
+                    session.fsync(out)
+                }
+            } catch (e: Throwable) {
+                runCatching { session.abandon() }
+                throw e
+            }
+        }
+        id
+    }
+
+    /**
+     * Installs [file] through Shizuku (D-014). Returns true when the update is over (installed, or
+     * failed with Android's reason, already shown); false when Shizuku couldn't be reached.
+     */
+    private suspend fun installSilently(file: java.io.File, plan: List<Segment>, rel: UpdateRelease): Boolean {
+        UpdatedReceiver.markPending(context, fetched = DeltaPlanner.fetchBytes(plan), apkSize = rel.size)
+        _state.value = UpdateState.InstallingSilently
+        // The new version opens again by itself when the app was on screen (D-013's rule).
+        val reopen = if (SoftFog.onScreen) SoftFog.launchIntent(context)?.component else null
+        UpdateLog.i("Installing silently through Shizuku" + if (reopen != null) "; it reopens the app afterwards" else "")
+        val answer = try {
+            ShizukuInstall.install(context, file, context.packageName, reopen)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            UpdateLog.w("Shizuku's install service couldn't be reached; using Android's installer", e)
+            UpdatedReceiver.clearPending(context)
+            return false
+        }
+        UpdateLog.i("Shizuku install answered: $answer")
+        // Success normally never arrives: Android stops this process while it replaces the app.
+        if (answer.startsWith("Success")) _state.value = UpdateState.Idle
+        else abandoned("Android couldn't install the update: $answer. Nothing was changed.")
+        return true
+    }
+
+    /** Fills [out] with the new APK: copied ranges from the installed one plus fetched ones; checks the SHA-256. */
+    private suspend fun write(rel: UpdateRelease, plan: List<Segment>, note: String, out: java.io.OutputStream) {
+        withContext(Dispatchers.IO) {
             val md = MessageDigest.getInstance("SHA-256")
             val meter = SpeedMeter()
             val fetchTotal = DeltaPlanner.fetchBytes(plan)
@@ -425,7 +560,7 @@ class Updater internal constructor(private val context: Context, private val con
                 val speed = meter.sample(fetched)
                 _state.value = UpdateState.Downloading(fetched, fetchTotal, speed, if (speed > 0) roundedEta((fetchTotal - fetched) / speed) else null, note, rel.size)
             }
-            session.openWrite("base.apk", 0, rel.size).use { out ->
+            run {
                 RandomAccessFile(apk.file, "r").use { seed ->
                     val buf = ByteArray(BUFFER)
                     for (seg in plan) {
@@ -461,14 +596,7 @@ class Updater internal constructor(private val context: Context, private val con
                 if (written != rel.size) throw UpdateException("wrote $written of ${rel.size} bytes")
                 val hex = md.digest().joinToString("") { "%02x".format(it) }
                 if (hex != rel.sha256) throw UpdateException("checksum differs from GitHub's")
-                session.fsync(out)
             }
-            id
-        } catch (e: Throwable) {
-            runCatching { session.abandon() }
-            throw e
-        } finally {
-            session.close()
         }
     }
 
