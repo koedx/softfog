@@ -1,8 +1,16 @@
 # softfog — project instructions
 
-Principles and invariants only. Details live in `spec/`. The global workflow (spec workflow,
-versioning, timestamps, scripting and shell rules, delivery, confirming before large changes) is
-in koedx/dotfiles `docs/workflow/` and applies here; this file holds only softfog's own rules.
+Principles and invariants only. Details live in `spec/`: read `spec/00-index.md` first, then
+`spec/status.md`.
+
+## Global rules
+The user's global workflow is canonical in koedx/dotfiles `docs/workflow/` and applies here. If
+Claude's memory of it (`/preferences.md` and the `/rules/*.md` modules) isn't visible in this
+session, read that folder before starting. A candidate for a global rule or reference file (a
+preference, glossary, wordlist or proper-name entry) goes to koedx/dotfiles as one
+`docs/inbox/` fragment (format in its README), not into this repo.
+
+## softfog
 
 - softfog is shared by every SoftFog app (amvc, tbdm, …). Nothing app-specific goes into `core`: an app's needs enter through `SoftFogConfig` or the `BusyHook`.
 - A change to the public API (anything an app calls or configures) gets a decision entry and names what each app must change; apps pin softfog by submodule commit, so nothing breaks until they move the pointer.
