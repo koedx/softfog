@@ -23,5 +23,6 @@ Apps that include core and the version each pins. A core release is done when ev
 - The What's new modal bottom sheet scrolls long notes without fighting the sheet's drag on the tablet. Test: amvc 0.0.10.
 
 ## Open questions
+- Whether Core uses apkdelta's release patches (`<asset>.from-<sha>.apkpatch`), before the range delta and the whole file (asked 2026-12-28T09:41Z). amvc 0.0.11 run 55 to 57: Core's delta fetches 9.86 of 9.86 MB, because `libamvc.so` and `classes.dex` change in every build; the patch is 0.45 MB. Needs an xz decoder: `org.tukaani:xz` 1.13 (0BSD, 169 kB jar before shrinking), or patches in deflate, about 38% larger.
 - Whether to add Beta (`vX.Y.Z-beta.N`) once an app has outside testers.
 - Whether tbdm's Settings → Updates screen becomes `UpdateCard` plus `UpdateScheduleSetting` in its Settings, with About holding the rest (decide when tbdm migrates).
