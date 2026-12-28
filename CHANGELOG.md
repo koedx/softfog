@@ -6,6 +6,19 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
+### Highlights
+- In-app updates download only what really changed: for amvc about 0.5 MB instead of 9.9 MB
+
+### Added
+- Updates use apkdelta's release patches when the release has one from the installed build; else the changed files, else the whole APK, as before. Dependency `org.tukaani:xz` 1.13 (0BSD, 37 KB after shrinking). `UpdatePatch`, `UpdateRelease.patches`, `UpdateRelease.patchFrom`, `NetworkException`. Apps change nothing beyond the submodule pointer; their CI publishes the patches (koedx/apkdelta `release-patches.yml`).
+
+### Changed
+- An update started right after the app opens can no longer lose its staged file to the startup cleanup.
+- A network failure during an update ends it after 5 tries, instead of starting over with the whole APK.
+- `Releases.dropSeenNotes` is now `trimSeen` (it also drops patches). Apps don't call it.
+
 ## [0.9.0] - 2026-12-19
 
 ### Highlights

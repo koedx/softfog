@@ -169,9 +169,27 @@ class ReleasesTest {
         assertEquals("b", offered.commit)
     }
 
-    @Test fun `notes of releases already seen are dropped from saved state`() {
-        val all = listOf(r("dev-a-run20", "0.1.1", 20), r("dev-b-run21", "0.1.1", 21), r("v0.1.0", "0.1.0", 0, digest = 'b'))
-        val kept = Releases.dropSeenNotes(all, InstalledBuild("0.1.1", 20) { sha('a') }).associate { it.tag to it.notes }
-        assertEquals(mapOf("dev-a-run20" to null, "dev-b-run21" to "n", "v0.1.0" to null), kept)
+    @Test fun `notes and patches of releases already seen are dropped from saved state`() {
+        val p = listOf(UpdatePatch("0123456789abcdef", 1, sha('c'), "https://x/p"))
+        val all = listOf(r("dev-a-run20", "0.1.1", 20), r("dev-b-run21", "0.1.1", 21), r("v0.1.0", "0.1.0", 0, digest = 'b')).map { it.copy(patches = p) }
+        val kept = Releases.trimSeen(all, InstalledBuild("0.1.1", 20) { sha('a') })
+        assertEquals(mapOf("dev-a-run20" to null, "dev-b-run21" to "n", "v0.1.0" to null), kept.associate { it.tag to it.notes })
+        assertEquals(listOf(0, 1, 0), kept.map { it.patches.size })
+    }
+
+    @Test fun `patches belong to the variant's file and match the installed build`() {
+        val from = "9e2b43a2c65058ac"
+        fun patch(apk: String, size: Int = 30) =
+            """{"name":"$apk.from-$from.apkpatch","size":$size,"digest":"sha256:${sha('d')}","browser_download_url":"https://x/p"}"""
+        val v7a = "amvc-0.1.1-bbbbbbb-armeabi-v7a"
+        val body = "[" + rel("dev-bbbbbbb-run52", *pair("0.1.1", "bbbbbbb"), patch(v7a), patch("amvc-0.1.1-bbbbbbb"),
+            asset("$v7a.from-xyz.apkpatch"), asset("$v7a.from-0123456789abcdef.apkpatch", null)) + "]"
+        val r = Releases.candidates(Releases.parse(body), variants, 0).single()
+        assertEquals(listOf(UpdatePatch(from, 30, sha('d'), "https://x/p")), r.patches)
+        assertEquals(r.patches[0], r.patchFrom(from + "0".repeat(48)))
+        assertNull(r.patchFrom("0".repeat(64)))
+        assertNull(r.patchFrom(null))
+        assertNull("not worth it", r.copy(patches = listOf(r.patches[0].copy(size = 91))).patchFrom(from + "0".repeat(48)))
+        assertEquals(1, Releases.candidates(Releases.parse(body), variants, 1).single().patches.size)
     }
 }

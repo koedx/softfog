@@ -26,6 +26,14 @@ jobs:
       - name: Release notes script
         run: python3 -m unittest discover -s tools -v
 
+      # Core and apd must agree on update patches: both test apkdelta's samples, and this copy
+      # may not fall behind. When it does: does ApkPatch.kt still handle every new sample?
+      - name: Sample patches are apkdelta's
+        run: |
+          git clone -q --depth 1 https://github.com/koedx/apkdelta "$RUNNER_TEMP/apkdelta"
+          diff -r "$RUNNER_TEMP/apkdelta/tests/samples" core/src/test/resources/apkpatch ||
+            { echo "::error::apkdelta's tests/samples changed: copy them to core/src/test/resources/apkpatch and make ApkPatch.kt pass."; exit 1; }
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

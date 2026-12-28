@@ -21,4 +21,5 @@ preference, glossary, wordlist or proper-name entry) goes to koedx/dotfiles as o
 - Package `app.softfog.core`, Gradle coordinates `app.softfog:core`. Identifier casing: `SoftFog` in types and display text, `softFog` for camelCase names, `softfog` where lowercase is conventional. The library's product name in display text is "SoftFog Core"; `core` stays lowercase in code and paths.
 - Apps show no link to their source repository or GitHub account, and add a licence only where one is required (user preferences, D-008).
 - Copyright holder: SoftFog Studios. Licence: MIT.
+- apd (koedx/apkdelta) is the command-line counterpart of the updater: a change to how either one downloads or rebuilds an APK says in its decision what the other does about it. Update patches are apkdelta's format; its sample patches are tested here too.
 - Release conventions (tags, digests, promotion, version bumps) live in koedx/apkdelta `docs/design.md`; link there, don't copy.

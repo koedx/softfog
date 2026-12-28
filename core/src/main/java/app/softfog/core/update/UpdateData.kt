@@ -47,6 +47,9 @@ data class UpdateData(
                     r.version?.let { put("version", it) }
                     put("name", r.name); put("size", r.size); put("sha256", r.sha256); put("url", r.url)
                     r.notes?.let { put("notes", it) }
+                    if (r.patches.isNotEmpty()) put("patches", JSONArray().apply {
+                        r.patches.forEach { p -> put(JSONObject().apply { put("from", p.from); put("size", p.size); put("sha256", p.sha256); put("url", p.url) }) }
+                    })
                 })
             }
         })
@@ -84,7 +87,7 @@ data class UpdateData(
                         UpdateRelease(
                             r.getString("tag"), r.getBoolean("stable"), r.getInt("run"), r.optStringOrNull("version"),
                             r.getString("name"), r.getLong("size"), r.getString("sha256"), r.getString("url"),
-                            r.optStringOrNull("notes"),
+                            r.optStringOrNull("notes"), patches(r.optJSONArray("patches")),
                         )
                     },
                     lastResult = o.optStringOrNull("lastResult"),
@@ -94,6 +97,10 @@ data class UpdateData(
                     permissionWait = o.optJSONObject("permissionWait")?.let { PermissionWait(it.getString("tag"), it.getLong("sinceUtcMs")) },
                 )
             }.getOrDefault(UpdateData())
+        }
+
+        private fun patches(a: JSONArray?): List<UpdatePatch> = (0 until (a?.length() ?: 0)).map { i ->
+            a!!.getJSONObject(i).let { UpdatePatch(it.getString("from"), it.getLong("size"), it.getString("sha256"), it.getString("url")) }
         }
 
         private fun JSONObject.optStringOrNull(key: String): String? = if (has(key) && !isNull(key)) getString(key) else null

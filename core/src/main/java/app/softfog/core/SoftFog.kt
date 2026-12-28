@@ -39,6 +39,6 @@ object SoftFog {
 
 /** This library's own version, shown on the About screen. */
 object SoftFogCore {
-    const val VERSION = "0.9.0"
-    const val REVISION_DATE = "2026-12-19"
+    const val VERSION = "0.10.0"
+    const val REVISION_DATE = "2026-12-28"
 }

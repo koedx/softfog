@@ -39,13 +39,31 @@ data class UpdateRelease(
     val url: String,
     /** The release's notes from GitHub (Markdown, capped); null when it has none or they were already seen. */
     val notes: String? = null,
+    /** Update patches from older builds; none on a release no newer than the installed build. */
+    val patches: List<UpdatePatch> = emptyList(),
 ) {
+    /**
+     * The patch from the installed APK with [installedSha256], or null: none was published for it,
+     * or it would fetch more than [MAX_PATCH_PERCENT] of the whole APK.
+     */
+    fun patchFrom(installedSha256: String?): UpdatePatch? =
+        patches.firstOrNull { installedSha256?.startsWith(it.from) == true && it.size * 100 <= size * MAX_PATCH_PERCENT }
+
     /** "v0.1.0" for a stable release, "0.0.9 · build 53" for a dev build. */
     val label: String get() = if (stable) "v$version" else "${version ?: "?"} · build $run"
 
     /** The short commit hash in a dev build's tag (dev-<sha7>-run<N>); null for stable releases. */
     val commit: String? get() = if (stable) null else Regex("^dev-([0-9a-f]+)-run\\d+$").matchEntire(tag)?.groupValues?.get(1)
 }
+
+/** apkdelta's limit for a delta that is worth taking. */
+const val MAX_PATCH_PERCENT = 90L
+
+/**
+ * An update patch of apkdelta (its docs/design.md, Release patches): rebuilds the release's
+ * APK from the installed one whose SHA-256 starts with [from] (16 hex digits).
+ */
+data class UpdatePatch(val from: String, val size: Long, val sha256: String, val url: String)
 
 /** What the app answers when the updater asks whether it may be replaced now. */
 sealed interface Readiness {
@@ -143,4 +161,24 @@ object LeftoverSessions {
 }
 
 /** A problem with an update that the user should read (never silent). */
-class UpdateException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class UpdateException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** The network failed after every retry: another way to download would fail too, so none is tried. */
+class NetworkException(message: String, cause: Throwable? = null) : UpdateException(message, cause)
+
+/** One way to get a release's APK, cheapest first: a patch, then copied ranges, then the whole file. */
+internal sealed interface Way {
+    /** Bytes it takes from the network. */
+    val fetch: Long
+    val note: String
+
+    data class Patch(val patch: UpdatePatch) : Way {
+        override val fetch get() = patch.size
+        override val note get() = "Fetching the update patch"
+    }
+
+    data class Ranges(val segments: List<Segment>, override val note: String) : Way {
+        override val fetch get() = DeltaPlanner.fetchBytes(segments)
+        val copies get() = segments.any { it.kind == SegmentKind.Copy }
+    }
+}

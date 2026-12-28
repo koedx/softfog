@@ -1,6 +1,8 @@
 # Decisions
 
-Append-only. One entry per decision: what, why, what it supersedes. Dates are UTC.
+Closed at D-015. Newer decisions are one file each in `decisions/`; the numbers here stay valid citations.
+
+One entry per decision: what, why, what it supersedes. Dates are UTC.
 
 ## D-001 · 2026-12-06
 What: softfog is the shared Android library of SoftFog apps: one module `core`, package `app.softfog.core` (subpackages `update`, `about`), Compose and Material 3, MIT, copyright SoftFog Studios, its own spec per the global workflow. Apps include it as a git submodule at `softfog/`, built with the app as a composite build (`app.softfog:core`); CI checks out submodules. It holds the updater (from tbdm), the About screen and the licences screen (AboutLibraries plus manual native entries). Apps pass a `SoftFogConfig` (repo, APK variants, build run, app name and icon, licence, native-library notices, busy hook). Release rules stay in apkdelta's docs, linked.

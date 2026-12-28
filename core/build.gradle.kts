@@ -27,6 +27,11 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Where Robolectric gets its Android image, if Maven Central is out of reach.
+            System.getenv("SOFTFOG_ROBOLECTRIC_REPO")?.let { url -> it.systemProperty("robolectric.dependency.repo.url", url) }
+        }
     }
     lint {
         abortOnError = true
@@ -45,6 +50,9 @@ dependencies {
     implementation(libs.aboutlibraries.compose.m3)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.xz)
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }

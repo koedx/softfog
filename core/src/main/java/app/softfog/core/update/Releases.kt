@@ -21,6 +21,7 @@ class InstalledBuild(val version: String, val run: Int, sha256: () -> String?) {
 object Releases {
     private val DEV_TAG = Regex("^dev-[0-9a-f]+-run(\\d+)$")
     private val STABLE_TAG = Regex("^v(\\d+\\.\\d+\\.\\d+)$")
+    private val PATCH_SOURCE = Regex("^[0-9a-f]{16}$")
     private val DIGEST = Regex("^sha256:([0-9a-f]{64})$")
 
     fun parse(body: String): List<GhRelease> {
@@ -77,8 +78,22 @@ object Releases {
                 version = stableVersion ?: versionFromAsset(asset.name, variants[index].glob),
                 name = asset.name, size = asset.size, sha256 = sha, url = asset.url,
                 notes = r.body?.let(::capNotes)?.takeIf { it.isNotEmpty() },
+                patches = patches(r.assets, asset.name),
             )
         }.toList()
+
+    /** The patches to [apkName] among a release's files: `<name without .apk>.from-<16 hex digits>.apkpatch`. */
+    private fun patches(assets: List<GhAsset>, apkName: String): List<UpdatePatch> {
+        val prefix = apkName.removeSuffix(".apk") + ".from-"
+        return assets.mapNotNull { a ->
+            val from = a.name.takeIf { it.startsWith(prefix) && it.endsWith(PATCH_SUFFIX) }
+                ?.removePrefix(prefix)?.removeSuffix(PATCH_SUFFIX)?.takeIf(PATCH_SOURCE::matches) ?: return@mapNotNull null
+            val sha = DIGEST.matchEntire(a.digest ?: "")?.groupValues?.get(1) ?: return@mapNotNull null
+            UpdatePatch(from, a.size, sha, a.url)
+        }
+    }
+
+    private const val PATCH_SUFFIX = ".apkpatch"
 
     /** Longest release notes kept, in characters; longer ones are cut at a line end. */
     const val MAX_NOTES = 6000
@@ -124,10 +139,13 @@ object Releases {
             .sortedWith(ORDER.reversed())
     }
 
-    /** [all] with notes kept only on releases newer than the installed build (either channel), to keep saved state small. */
-    fun dropSeenNotes(all: List<UpdateRelease>, installed: InstalledBuild): List<UpdateRelease> {
+    /** [all] with notes and patches kept only on releases newer than the installed build (either channel), to keep saved state small. */
+    fun trimSeen(all: List<UpdateRelease>, installed: InstalledBuild): List<UpdateRelease> {
         val installedIsStable = { all.any { it.stable && it.version == installed.version && it.sha256 == installed.sha256 } }
-        return all.map { if (it.notes == null || isNewer(it, installed, installedIsStable)) it else it.copy(notes = null) }
+        return all.map { r ->
+            if ((r.notes == null && r.patches.isEmpty()) || isNewer(r, installed, installedIsStable)) r
+            else r.copy(notes = null, patches = emptyList())
+        }
     }
 
     fun isNewer(rel: UpdateRelease, installed: InstalledBuild, installedIsStable: () -> Boolean): Boolean {

@@ -47,7 +47,7 @@ data class Offer(val available: UpdateRelease?, val newest: UpdateRelease?, val 
 /**
  * Looks for newer builds on GitHub and updates the app in place (spec 02-updates.md).
  * Checks are rate limited ([CheckLimits]); the update is rebuilt from the installed APK plus the
- * changed byte ranges ([DeltaPlanner]), streamed into a PackageInstaller session and verified
+ * changed bytes ([ApkPatch], else [DeltaPlanner]), streamed into a PackageInstaller session and verified
  * against the release's SHA-256 before it is committed. The app's [app.softfog.core.update.BusyHook]
  * is asked before the download and again before the commit.
  */
@@ -116,9 +116,9 @@ class Updater internal constructor(private val context: Context, private val con
     private fun canInstall() = context.packageManager.canRequestPackageInstalls()
 
     /**
-     * Bytes an update to each release would fetch, by tag (D-007): planned from two small range
-     * reads of the release's zip directory (GitHub's download servers, not the rate-limited API)
-     * and the installed APK. Filled by [estimate]; a release missing here hasn't been estimated.
+     * Bytes an update to each release would fetch, by tag (D-007): the size of the patch from the
+     * installed build, else planned from two small range reads of the release's zip directory
+     * (GitHub's download servers, not the rate-limited API) and the installed APK. Filled by [estimate]; a release missing here hasn't been estimated.
      */
     private val _estimates = MutableStateFlow<Map<String, Long>>(emptyMap())
     val estimates: StateFlow<Map<String, Long>> = _estimates.asStateFlow()
@@ -129,9 +129,7 @@ class Updater internal constructor(private val context: Context, private val con
         if (rel.tag in _estimates.value || estimateJob?.isActive == true || busyNow) return
         estimateJob = scope.launch {
             val fetch = runCatching {
-                RandomAccessFile(apk.file, "r").use { seed ->
-                    DeltaPlanner.fetchBytes(DeltaPlanner.plan(DeltaPlanner.parseZip(RemoteSource(rel)), DeltaPlanner.parseZip(FileSource(seed)), rel.size))
-                }
+                withContext(Dispatchers.IO) { rel.patchFrom(installedDigest())?.size } ?: DeltaPlanner.fetchBytes(planRanges(rel))
             }.onFailure { if (it is CancellationException) throw it; UpdateLog.w("Couldn't estimate the delta for ${rel.tag}", it) }.getOrNull()
             _estimates.value = _estimates.value + (rel.tag to (fetch ?: rel.size))
         }
@@ -141,10 +139,16 @@ class Updater internal constructor(private val context: Context, private val con
     /** From the start of an install until it ends: only then does the state show in the shade. */
     @Volatile private var installing = false
 
+    /** Deletes files an earlier process left; an install waits for it, or it could lose its own. */
+    private val cleanup: Job
+
     init {
         scope.launch { abandonLeftoverSessions() }
         // A silent install's staged APK left by an earlier process (D-014): never needed again.
-        scope.launch { if (silentFile.delete()) UpdateLog.i("Deleted a staged update left by an earlier process") }
+        cleanup = scope.launch {
+            if (silentFile.delete()) UpdateLog.i("Deleted a staged update left by an earlier process")
+            if (patchFile.delete()) UpdateLog.i("Deleted an update patch left by an earlier process")
+        }
         scope.launch {
             _state.collect { s ->
                 if (!installing) return@collect
@@ -256,7 +260,7 @@ class Updater internal constructor(private val context: Context, private val con
             when (r.code) {
                 200, 304 -> {
                     val installed = installedBuild()
-                    val releases = Releases.dropSeenNotes(
+                    val releases = Releases.trimSeen(
                         if (r.code == 200) Releases.candidates(Releases.parse(r.body ?: "[]"), config.apks, variant) else d.releases,
                         installed,
                     )
@@ -304,6 +308,7 @@ class Updater internal constructor(private val context: Context, private val con
     // ---- installing
 
     private suspend fun doInstall(rel: UpdateRelease) {
+        cleanup.join()
         installing = true
         UpdateLog.i("Install of ${rel.tag} (${rel.size} bytes) requested")
         // Silent install (D-014): only when the user turned it on and Shizuku is running and allowed.
@@ -329,39 +334,28 @@ class Updater internal constructor(private val context: Context, private val con
             // The app is stopped while Android replaces it, so its work must be safe first.
             if (!askApp()) return
             _state.value = UpdateState.Downloading(0, rel.size, 0, null, "Planning the update", rel.size)
-            val plan = try {
-                RandomAccessFile(apk.file, "r").use { seed ->
-                    DeltaPlanner.plan(DeltaPlanner.parseZip(RemoteSource(rel)), DeltaPlanner.parseZip(FileSource(seed)), rel.size)
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                UpdateLog.w("Delta planning failed; falling back to the whole APK", e)
-                null
-            }
-            var attempt = plan ?: DeltaPlanner.full(rel.size)
-            var note = if (plan != null) "Fetching only what changed" else "Downloading the whole APK (the delta couldn't be planned)"
+            val patch = withContext(Dispatchers.IO) { rel.patchFrom(installedDigest()) }
+            if (patch == null) UpdateLog.i("No patch from the installed build (${rel.patches.size} from others)")
+            var way: Way = patch?.let(Way::Patch) ?: rangesOrAll(rel)
             while (true) {
                 if (silent) {
                     val file = try {
-                        UpdateLog.i("Staging for Shizuku: $note; fetching ${DeltaPlanner.fetchBytes(attempt)} of ${rel.size} bytes")
-                        stageFile(rel, attempt, note)
+                        UpdateLog.i("Staging for Shizuku: ${way.note}; fetching ${way.fetch} of ${rel.size} bytes")
+                        stageFile(rel, way)
                     } catch (e: UpdateException) {
-                        if (attempt.any { it.kind == SegmentKind.Copy }) {
-                            attempt = DeltaPlanner.full(rel.size)
-                            note = "The rebuilt APK didn't verify (${e.message}); downloading the whole APK"
-                            continue
-                        } else throw e
+                        way = next(rel, way, e) ?: throw e
+                        continue
                     }
                     try {
                         if (!askApp()) return
-                        if (installSilently(file, attempt, rel)) return
+                        if (installSilently(file, way, rel)) return
                         // Shizuku couldn't be reached: the verified file goes to Android's installer instead.
                         if (!canInstall()) {
                             abandoned("Shizuku couldn't be reached and Android's install permission is off; nothing was installed.")
                             return
                         }
                         val id = stageFromFile(file, rel)
-                        UpdatedReceiver.markPending(context, fetched = DeltaPlanner.fetchBytes(attempt), apkSize = rel.size)
+                        UpdatedReceiver.markPending(context, fetched = way.fetch, apkSize = rel.size)
                         commit(id)
                         committedSession = id
                         store.update { it.copy(committed = CommittedSession(id, System.currentTimeMillis())) }
@@ -373,22 +367,18 @@ class Updater internal constructor(private val context: Context, private val con
                     }
                 }
                 val id = try {
-                    UpdateLog.i("Staging: $note; fetching ${DeltaPlanner.fetchBytes(attempt)} of ${rel.size} bytes")
-                    stage(rel, attempt, note)
+                    UpdateLog.i("Staging: ${way.note}; fetching ${way.fetch} of ${rel.size} bytes")
+                    stage(rel, way)
                 } catch (e: UpdateException) {
-                    // A delta that doesn't verify falls back to the whole file once; then it is a real failure.
-                    if (attempt.any { it.kind == SegmentKind.Copy }) {
-                        attempt = DeltaPlanner.full(rel.size)
-                        note = "The rebuilt APK didn't verify (${e.message}); downloading the whole APK"
-                        continue
-                    } else throw e
+                    way = next(rel, way, e) ?: throw e
+                    continue
                 }
                 // Asked again: the app may have started work during the download.
                 if (!askApp()) {
                     runCatching { context.packageManager.packageInstaller.abandonSession(id) }
                     return
                 }
-                UpdatedReceiver.markPending(context, fetched = DeltaPlanner.fetchBytes(attempt), apkSize = rel.size)
+                UpdatedReceiver.markPending(context, fetched = way.fetch, apkSize = rel.size)
                 commit(id)
                 committedSession = id
                 store.update { it.copy(committed = CommittedSession(id, System.currentTimeMillis())) }
@@ -402,6 +392,32 @@ class Updater internal constructor(private val context: Context, private val con
         } catch (e: Exception) {
             UpdateLog.e("Install failed", e)
             abandoned("Update failed: ${e.message ?: e.javaClass.simpleName}. Nothing was installed.")
+        }
+    }
+
+    /** The changed byte ranges, planned from both APKs' zip directories. */
+    private suspend fun planRanges(rel: UpdateRelease): List<Segment> = withContext(Dispatchers.IO) {
+        RandomAccessFile(apk.file, "r").use { seed ->
+            DeltaPlanner.plan(DeltaPlanner.parseZip(RemoteSource(rel)), DeltaPlanner.parseZip(FileSource(seed)), rel.size)
+        }
+    }
+
+    private suspend fun rangesOrAll(rel: UpdateRelease): Way.Ranges = try {
+        Way.Ranges(planRanges(rel), "Fetching only what changed")
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        UpdateLog.w("Delta planning failed; falling back to the whole APK", e)
+        Way.Ranges(DeltaPlanner.full(rel.size), "Downloading the whole APK (the delta couldn't be planned)")
+    }
+
+    /** What to try after [failed]: ranges after a patch, the whole file after ranges, nothing after that or without a network. */
+    private suspend fun next(rel: UpdateRelease, failed: Way, why: UpdateException): Way? {
+        if (why is NetworkException) return null
+        UpdateLog.w("${failed.note}: failed", why)
+        return when (failed) {
+            is Way.Patch -> rangesOrAll(rel)
+            is Way.Ranges -> if (!failed.copies) null
+            else Way.Ranges(DeltaPlanner.full(rel.size), "The rebuilt APK didn't verify (${why.message}); downloading the whole APK")
         }
     }
 
@@ -448,7 +464,7 @@ class Updater internal constructor(private val context: Context, private val con
     }
 
     /** Writes the new APK into a PackageInstaller session and checks its SHA-256. Returns the session id. */
-    private suspend fun stage(rel: UpdateRelease, plan: List<Segment>, note: String): Int = withContext(Dispatchers.IO) {
+    private suspend fun stage(rel: UpdateRelease, way: Way): Int = withContext(Dispatchers.IO) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -458,7 +474,7 @@ class Updater internal constructor(private val context: Context, private val con
         val session = installer.openSession(id)
         try {
             session.openWrite("base.apk", 0, rel.size).use { out ->
-                write(rel, plan, note, out)
+                write(rel, way, out)
                 session.fsync(out)
             }
             id
@@ -473,12 +489,15 @@ class Updater internal constructor(private val context: Context, private val con
     /** The staged APK for a silent install (D-014), in the app's cache; deleted after the install. */
     private val silentFile get() = java.io.File(context.cacheDir, "softfog-update.apk")
 
+    /** The update patch while it is downloaded and applied. */
+    private val patchFile get() = java.io.File(context.cacheDir, "softfog-update.apkpatch")
+
     /** Writes the new APK into [silentFile] and checks its SHA-256. */
-    private suspend fun stageFile(rel: UpdateRelease, plan: List<Segment>, note: String): java.io.File = withContext(Dispatchers.IO) {
+    private suspend fun stageFile(rel: UpdateRelease, way: Way): java.io.File = withContext(Dispatchers.IO) {
         val f = silentFile
         try {
             java.io.FileOutputStream(f).use { out ->
-                write(rel, plan, note, out)
+                write(rel, way, out)
                 out.fd.sync()
             }
             f
@@ -523,8 +542,8 @@ class Updater internal constructor(private val context: Context, private val con
      * Installs [file] through Shizuku (D-014). Returns true when the update is over (installed, or
      * failed with Android's reason, already shown); false when Shizuku couldn't be reached.
      */
-    private suspend fun installSilently(file: java.io.File, plan: List<Segment>, rel: UpdateRelease): Boolean {
-        UpdatedReceiver.markPending(context, fetched = DeltaPlanner.fetchBytes(plan), apkSize = rel.size)
+    private suspend fun installSilently(file: java.io.File, way: Way, rel: UpdateRelease): Boolean {
+        UpdatedReceiver.markPending(context, fetched = way.fetch, apkSize = rel.size)
         _state.value = UpdateState.InstallingSilently
         // The new version opens again by itself when the app was on screen (D-013's rule).
         val reopen = if (SoftFog.onScreen) SoftFog.launchIntent(context)?.component else null
@@ -544,61 +563,103 @@ class Updater internal constructor(private val context: Context, private val con
         return true
     }
 
-    /** Fills [out] with the new APK: copied ranges from the installed one plus fetched ones; checks the SHA-256. */
-    private suspend fun write(rel: UpdateRelease, plan: List<Segment>, note: String, out: java.io.OutputStream) {
-        withContext(Dispatchers.IO) {
-            val md = MessageDigest.getInstance("SHA-256")
-            val meter = SpeedMeter()
-            val fetchTotal = DeltaPlanner.fetchBytes(plan)
-            var fetched = 0L
-            var written = 0L
-            var lastUi = 0L
-            fun progress(force: Boolean = false) {
-                val t = System.nanoTime()
-                if (!force && t - lastUi < UI_INTERVAL_NS) return
-                lastUi = t
-                val speed = meter.sample(fetched)
-                _state.value = UpdateState.Downloading(fetched, fetchTotal, speed, if (speed > 0) roundedEta((fetchTotal - fetched) / speed) else null, note, rel.size)
+    /** The download's progress: [fetched] of [total] network bytes, shown a few times a second. */
+    private inner class Progress(private val rel: UpdateRelease, private val total: Long) {
+        var fetched = 0L
+        private val meter = SpeedMeter()
+        private var lastUi = 0L
+
+        fun show(note: String, force: Boolean = false) {
+            val t = System.nanoTime()
+            if (!force && t - lastUi < UI_INTERVAL_NS) return
+            lastUi = t
+            val speed = meter.sample(fetched)
+            _state.value = UpdateState.Downloading(fetched, total, speed, if (speed > 0) roundedEta((total - fetched) / speed) else null, note, rel.size)
+        }
+    }
+
+    /** Fills [out] with the new APK, made the given [way]; checks its size and SHA-256. */
+    private suspend fun write(rel: UpdateRelease, way: Way, out: java.io.OutputStream) = withContext(Dispatchers.IO) {
+        val md = MessageDigest.getInstance("SHA-256")
+        val progress = Progress(rel, way.fetch)
+        var written = 0L
+        val checked = object : java.io.OutputStream() {
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                out.write(b, off, len); md.update(b, off, len)
+                written += len
             }
-            run {
-                RandomAccessFile(apk.file, "r").use { seed ->
-                    val buf = ByteArray(BUFFER)
-                    for (seg in plan) {
-                        if (seg.kind == SegmentKind.Copy) {
-                            seed.seek(seg.seedOff)
-                            var left = seg.length
-                            while (left > 0) {
-                                currentCoroutineContext().ensureActive()
-                                val n = seed.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
-                                if (n < 0) throw UpdateException("The installed APK ended early")
-                                out.write(buf, 0, n); md.update(buf, 0, n)
-                                left -= n; written += n
-                            }
-                        } else {
-                            var pos = seg.start
-                            var attempts = 0
-                            while (pos < seg.end) {
-                                try {
-                                    http.range(rel.url, pos, seg.end) { bytes, n ->
-                                        out.write(bytes, 0, n); md.update(bytes, 0, n)
-                                        pos += n; written += n; fetched += n
-                                        progress()
-                                    }
-                                } catch (e: IOException) {
-                                    if (++attempts >= TRIES) throw UpdateException("Network failure at byte $pos: ${e.message}", e)
-                                    delay(2_000L * attempts)
-                                }
-                            }
-                        }
+        }
+        when (way) {
+            is Way.Patch -> writePatched(way, checked, progress)
+            is Way.Ranges -> writeRanges(rel, way, checked, progress)
+        }
+        if (written != rel.size) throw UpdateException("wrote $written of ${rel.size} bytes")
+        if (hex(md) != rel.sha256) throw UpdateException("checksum differs from GitHub's")
+    }
+
+    /** Copied ranges from the installed APK plus fetched ones. */
+    private suspend fun writeRanges(rel: UpdateRelease, way: Way.Ranges, out: java.io.OutputStream, progress: Progress) {
+        RandomAccessFile(apk.file, "r").use { seed ->
+            val buf = ByteArray(BUFFER)
+            for (seg in way.segments) {
+                if (seg.kind == SegmentKind.Copy) {
+                    seed.seek(seg.seedOff)
+                    var left = seg.length
+                    while (left > 0) {
+                        currentCoroutineContext().ensureActive()
+                        val n = seed.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                        if (n < 0) throw UpdateException("The installed APK ended early")
+                        out.write(buf, 0, n)
+                        left -= n
                     }
+                } else fetch(rel.url, seg.start, seg.end, out) { n -> progress.fetched += n; progress.show(way.note) }
+            }
+        }
+        progress.show(way.note, force = true)
+    }
+
+    /** The patch, downloaded and checked first, applied to the installed APK. */
+    private suspend fun writePatched(way: Way.Patch, out: java.io.OutputStream, progress: Progress) {
+        val file = patchFile
+        try {
+            val md = MessageDigest.getInstance("SHA-256")
+            java.io.FileOutputStream(file).use { f ->
+                fetch(way.patch.url, 0, way.patch.size, java.security.DigestOutputStream(f, md)) { n -> progress.fetched += n; progress.show(way.note) }
+            }
+            if (hex(md) != way.patch.sha256) throw UpdateException("the patch's checksum differs from GitHub's")
+            val note = "Rebuilding the APK from the installed one"
+            progress.show(note, force = true)
+            val ctx = currentCoroutineContext()
+            val started = System.nanoTime()
+            ApkPatch.apply(file, apk.file, out) { ctx.ensureActive() }
+            UpdateLog.i("Rebuilt the APK from the patch in ${(System.nanoTime() - started) / 1_000_000} ms")
+        } catch (e: PatchException) {
+            throw UpdateException(e.message ?: "the patch doesn't apply", e)
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** Bytes [start, end) of [url] into [out], continuing after a dropped connection up to [TRIES] times. */
+    private suspend fun fetch(url: String, start: Long, end: Long, out: java.io.OutputStream, onBytes: (Int) -> Unit) {
+        var pos = start
+        var attempts = 0
+        while (pos < end) {
+            try {
+                http.range(url, pos, end) { bytes, n ->
+                    out.write(bytes, 0, n)
+                    pos += n
+                    onBytes(n)
                 }
-                progress(force = true)
-                if (written != rel.size) throw UpdateException("wrote $written of ${rel.size} bytes")
-                val hex = md.digest().joinToString("") { "%02x".format(it) }
-                if (hex != rel.sha256) throw UpdateException("checksum differs from GitHub's")
+            } catch (e: IOException) {
+                if (++attempts >= TRIES) throw NetworkException("Network failure at byte $pos: ${e.message}", e)
+                delay(2_000L * attempts)
             }
         }
     }
+
+    private fun hex(md: MessageDigest) = md.digest().joinToString("") { "%02x".format(it) }
 
     /**
      * Commits the session. With the app on screen, Android's answer goes to [InstallResultActivity],
