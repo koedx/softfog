@@ -14,6 +14,7 @@ preference, glossary, wordlist or proper-name entry) goes to koedx/dotfiles as o
 
 - softfog is shared by every SoftFog app (amvc, tbdm, …). Nothing app-specific goes into `core`: an app's needs enter through `SoftFogConfig` or the `BusyHook`.
 - A change to the public API (anything an app calls or configures) gets a decision entry and names what each app must change; apps pin softfog by submodule commit, so nothing breaks until they move the pointer.
+- The tablet can't build it (no Android/Gradle toolchain there): the library and its sample build in GitHub CI and in the apps' CI.
 - No new runtime dependency without asking the user: every app pays for it in APK size on a storage-constrained tablet.
 - `gradle/libs.versions.toml` holds the reference AGP and Kotlin versions; apps include softfog as a composite build and must match them (their CI checks).
 - The updater never installs anything that doesn't match the SHA-256 GitHub reports, never offers a build older than the installed one, and never downloads or installs without the user starting it.
