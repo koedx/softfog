@@ -15,7 +15,6 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -216,13 +215,6 @@ class UpdaterTest {
         assertEquals("new.apk ${new.size}", requests.first())
         assertEquals(2, requests.size)
         assertTrue("$requests", requests.last().substringAfter(' ').toInt() < new.size)
-    }
-
-    @Test fun `a patch that saves less than 1 MB isn't used`() {
-        val patch = UpdatePatch("0123456789abcdef", 4_000_001, "0".repeat(64), "u")
-        val rel = release(null).copy(size = 5_000_000, patches = listOf(patch))
-        assertNull(rel.patchFrom("0123456789abcdef" + "0".repeat(48)))
-        assertEquals(patch.copy(size = 4_000_000), rel.copy(patches = listOf(patch.copy(size = 4_000_000))).patchFrom("0123456789abcdef" + "0".repeat(48)))
     }
 
     @Test fun `a missing patch file gives way too`() {

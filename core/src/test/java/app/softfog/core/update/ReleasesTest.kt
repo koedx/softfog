@@ -186,10 +186,13 @@ class ReleasesTest {
             asset("$v7a.from-xyz.apkpatch"), asset("$v7a.from-0123456789abcdef.apkpatch", null)) + "]"
         val r = Releases.candidates(Releases.parse(body), variants, 0).single()
         assertEquals(listOf(UpdatePatch(from, 30, sha('d'), "https://x/p")), r.patches)
-        assertEquals(r.patches[0], r.patchFrom(from + "0".repeat(48)))
-        assertNull(r.patchFrom("0".repeat(64)))
-        assertNull(r.patchFrom(null))
-        assertNull("not worth it", r.copy(patches = listOf(r.patches[0].copy(size = 91))).patchFrom(from + "0".repeat(48)))
+        val big = r.copy(size = 5_000_000)
+        assertEquals(r.patches[0], big.patchFrom(from + "0".repeat(48)))
+        assertNull(big.patchFrom("0".repeat(64)))
+        assertNull(big.patchFrom(null))
+        fun of(size: Long) = r.patches[0].copy(size = size).let { it to big.copy(patches = listOf(it)).patchFrom(from + "0".repeat(48)) }
+        of(4_000_000).let { (patch, chosen) -> assertEquals("saves exactly 1 MB", patch, chosen) }
+        assertNull("saves less than 1 MB", of(4_000_001).second)
         assertEquals(1, Releases.candidates(Releases.parse(body), variants, 1).single().patches.size)
     }
 }
