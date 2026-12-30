@@ -35,7 +35,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.security.MessageDigest
 
 /**
@@ -46,8 +45,8 @@ data class Offer(val available: UpdateRelease?, val newest: UpdateRelease?, val 
 
 /**
  * Looks for newer builds on GitHub and updates the app in place (spec 02-updates.md).
- * Checks are rate limited ([CheckLimits]); the update is rebuilt from the installed APK plus the
- * changed bytes ([ApkPatch], else [DeltaPlanner]), streamed into a PackageInstaller session and verified
+ * Checks are rate limited ([CheckLimits]); the update is rebuilt from the installed APK and a
+ * patch ([ApkPatch]) when the release has one that fits, else downloaded whole, streamed into a PackageInstaller session and verified
  * against the release's SHA-256 before it is committed. The app's [app.softfog.core.update.BusyHook]
  * is asked before the download and again before the commit.
  */
@@ -117,21 +116,19 @@ class Updater internal constructor(private val context: Context, private val con
 
     /**
      * Bytes an update to each release would fetch, by tag (D-007): the size of the patch from the
-     * installed build, else planned from two small range reads of the release's zip directory
-     * (GitHub's download servers, not the rate-limited API) and the installed APK. Filled by [estimate]; a release missing here hasn't been estimated.
+     * installed build, else of the whole APK. Uses no network. Filled by [estimate].
      */
     private val _estimates = MutableStateFlow<Map<String, Long>>(emptyMap())
     val estimates: StateFlow<Map<String, Long>> = _estimates.asStateFlow()
     private var estimateJob: Job? = null
 
-    /** Estimates [rel]'s download once, in the background; does nothing while an install runs. */
+    /** Finds [rel]'s download size once, in the background (it may hash the installed APK); does nothing while an install runs. */
     fun estimate(rel: UpdateRelease) {
         if (rel.tag in _estimates.value || estimateJob?.isActive == true || busyNow) return
         estimateJob = scope.launch {
-            val fetch = runCatching {
-                withContext(Dispatchers.IO) { rel.patchFrom(installedDigest())?.size } ?: DeltaPlanner.fetchBytes(planRanges(rel))
-            }.onFailure { if (it is CancellationException) throw it; UpdateLog.w("Couldn't estimate the delta for ${rel.tag}", it) }.getOrNull()
-            _estimates.value = _estimates.value + (rel.tag to (fetch ?: rel.size))
+            val patch = runCatching { withContext(Dispatchers.IO) { rel.patchFrom(installedDigest()) } }
+                .onFailure { if (it is CancellationException) throw it; UpdateLog.w("Couldn't look for a patch to ${rel.tag}", it) }.getOrNull()
+            _estimates.value = _estimates.value + (rel.tag to (patch?.size ?: rel.size))
         }
     }
     /** The busy hook said Ready for the install in progress, so a failure must undo it. */
@@ -336,7 +333,7 @@ class Updater internal constructor(private val context: Context, private val con
             _state.value = UpdateState.Downloading(0, rel.size, 0, null, "Planning the update", rel.size)
             val patch = withContext(Dispatchers.IO) { rel.patchFrom(installedDigest()) }
             if (patch == null) UpdateLog.i("No patch from the installed build (${rel.patches.size} from others)")
-            var way: Way = patch?.let(Way::Patch) ?: rangesOrAll(rel)
+            var way: Way = patch?.let(Way::Patch) ?: Way.Whole(rel.size)
             while (true) {
                 if (silent) {
                     val file = try {
@@ -395,30 +392,11 @@ class Updater internal constructor(private val context: Context, private val con
         }
     }
 
-    /** The changed byte ranges, planned from both APKs' zip directories. */
-    private suspend fun planRanges(rel: UpdateRelease): List<Segment> = withContext(Dispatchers.IO) {
-        RandomAccessFile(apk.file, "r").use { seed ->
-            DeltaPlanner.plan(DeltaPlanner.parseZip(RemoteSource(rel)), DeltaPlanner.parseZip(FileSource(seed)), rel.size)
-        }
-    }
-
-    private suspend fun rangesOrAll(rel: UpdateRelease): Way.Ranges = try {
-        Way.Ranges(planRanges(rel), "Fetching only what changed")
-    } catch (e: Exception) {
-        if (e is CancellationException) throw e
-        UpdateLog.w("Delta planning failed; falling back to the whole APK", e)
-        Way.Ranges(DeltaPlanner.full(rel.size), "Downloading the whole APK (the delta couldn't be planned)")
-    }
-
-    /** What to try after [failed]: ranges after a patch, the whole file after ranges, nothing after that or without a network. */
-    private suspend fun next(rel: UpdateRelease, failed: Way, why: UpdateException): Way? {
+    /** What to try after [failed]: the whole APK after a patch, nothing after that or without a network. */
+    private fun next(rel: UpdateRelease, failed: Way, why: UpdateException): Way? {
         if (why is NetworkException) return null
         UpdateLog.w("${failed.note}: failed", why)
-        return when (failed) {
-            is Way.Patch -> rangesOrAll(rel)
-            is Way.Ranges -> if (!failed.copies) null
-            else Way.Ranges(DeltaPlanner.full(rel.size), "The rebuilt APK didn't verify (${why.message}); downloading the whole APK")
-        }
+        return if (failed is Way.Patch) Way.Whole(rel.size, "The patch didn't work (${why.message}); downloading the whole APK") else null
     }
 
     /** Asks the app's busy hook; on Busy the update stops with the app's reason. */
@@ -592,31 +570,13 @@ class Updater internal constructor(private val context: Context, private val con
         }
         when (way) {
             is Way.Patch -> writePatched(way, checked, progress)
-            is Way.Ranges -> writeRanges(rel, way, checked, progress)
+            is Way.Whole -> {
+                fetch(rel.url, 0, rel.size, checked) { n -> progress.fetched += n; progress.show(way.note) }
+                progress.show(way.note, force = true)
+            }
         }
         if (written != rel.size) throw UpdateException("wrote $written of ${rel.size} bytes")
         if (hex(md) != rel.sha256) throw UpdateException("checksum differs from GitHub's")
-    }
-
-    /** Copied ranges from the installed APK plus fetched ones. */
-    private suspend fun writeRanges(rel: UpdateRelease, way: Way.Ranges, out: java.io.OutputStream, progress: Progress) {
-        RandomAccessFile(apk.file, "r").use { seed ->
-            val buf = ByteArray(BUFFER)
-            for (seg in way.segments) {
-                if (seg.kind == SegmentKind.Copy) {
-                    seed.seek(seg.seedOff)
-                    var left = seg.length
-                    while (left > 0) {
-                        currentCoroutineContext().ensureActive()
-                        val n = seed.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
-                        if (n < 0) throw UpdateException("The installed APK ended early")
-                        out.write(buf, 0, n)
-                        left -= n
-                    }
-                } else fetch(rel.url, seg.start, seg.end, out) { n -> progress.fetched += n; progress.show(way.note) }
-            }
-        }
-        progress.show(way.note, force = true)
     }
 
     /** The patch, downloaded and checked first, applied to the installed APK. */
@@ -695,21 +655,6 @@ class Updater internal constructor(private val context: Context, private val con
     internal fun installFailed(message: String) {
         UpdateLog.i("Installer reported a failure: $message")
         abandoned(message)
-    }
-
-    /** Small reads (zip structure) of the release asset; blocking, called on the IO dispatcher. */
-    private inner class RemoteSource(private val rel: UpdateRelease) : ByteSource {
-        override val size get() = rel.size
-        override fun read(start: Long, length: Int): ByteArray = http.rangeBytes(rel.url, start, length)
-    }
-
-    private class FileSource(private val f: RandomAccessFile) : ByteSource {
-        override val size get() = f.length()
-        override fun read(start: Long, length: Int): ByteArray {
-            val b = ByteArray(length)
-            f.seek(start); f.readFully(b)
-            return b
-        }
     }
 
     /** For sentences the user reads: local time. */

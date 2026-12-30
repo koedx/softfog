@@ -44,10 +44,10 @@ data class UpdateRelease(
 ) {
     /**
      * The patch from the installed APK with [installedSha256], or null: none was published for it,
-     * or it would fetch more than [MAX_PATCH_PERCENT] of the whole APK.
+     * or it would save less than [MIN_PATCH_SAVING].
      */
     fun patchFrom(installedSha256: String?): UpdatePatch? =
-        patches.firstOrNull { installedSha256?.startsWith(it.from) == true && it.size * 100 <= size * MAX_PATCH_PERCENT }
+        patches.firstOrNull { installedSha256?.startsWith(it.from) == true && size - it.size >= MIN_PATCH_SAVING }
 
     /** "v0.1.0" for a stable release, "0.0.9 · build 53" for a dev build. */
     val label: String get() = if (stable) "v$version" else "${version ?: "?"} · build $run"
@@ -56,8 +56,8 @@ data class UpdateRelease(
     val commit: String? get() = if (stable) null else Regex("^dev-([0-9a-f]+)-run\\d+$").matchEntire(tag)?.groupValues?.get(1)
 }
 
-/** apkdelta's limit for a delta that is worth taking. */
-const val MAX_PATCH_PERCENT = 90L
+/** Bytes a patch must save to be worth taking: apkdelta's limit (its `MIN_SAVED`). */
+const val MIN_PATCH_SAVING = 1_000_000L
 
 /**
  * An update patch of apkdelta (its docs/design.md, Release patches): rebuilds the release's
@@ -97,8 +97,8 @@ sealed interface UpdateState {
     /** Asking the app whether it may be replaced (the busy hook may be pausing work). */
     data object Preparing : UpdateState
     /**
-     * [done] of [total] counts only bytes that cross the network; copied parts of the installed APK
-     * are free. [apkSize] is the whole new APK, so the saving can be shown (D-007); 0 when unknown.
+     * [done] of [total] counts only bytes that cross the network; what is taken from the installed APK
+     * is free. [apkSize] is the whole new APK, so the saving can be shown (D-007); 0 when unknown.
      */
     data class Downloading(val done: Long, val total: Long, val bytesPerSecond: Long, val etaSeconds: Long?, val note: String, val apkSize: Long = 0) : UpdateState
     /** Committed; Android shows its own confirmation, then replaces the app. */
@@ -166,7 +166,7 @@ open class UpdateException(message: String, cause: Throwable? = null) : Exceptio
 /** The network failed after every retry: another way to download would fail too, so none is tried. */
 class NetworkException(message: String, cause: Throwable? = null) : UpdateException(message, cause)
 
-/** One way to get a release's APK, cheapest first: a patch, then copied ranges, then the whole file. */
+/** One way to get a release's APK: a patch, else the whole file. */
 internal sealed interface Way {
     /** Bytes it takes from the network. */
     val fetch: Long
@@ -177,8 +177,5 @@ internal sealed interface Way {
         override val note get() = "Fetching the update patch"
     }
 
-    data class Ranges(val segments: List<Segment>, override val note: String) : Way {
-        override val fetch get() = DeltaPlanner.fetchBytes(segments)
-        val copies get() = segments.any { it.kind == SegmentKind.Copy }
-    }
+    data class Whole(override val fetch: Long, override val note: String = "Downloading the whole APK") : Way
 }

@@ -6,6 +6,17 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-30
+
+### Highlights
+- Simpler updates: a small patch when there is one for the installed version, else one full download that continues after a dropped connection
+
+### Changed
+- A patch is used when it saves at least 1 MB (`MIN_PATCH_SAVING`), instead of fetching at most 90% of the APK. Apps change nothing beyond the submodule pointer.
+
+### Removed
+- Picking out the changed files on the fly (`DeltaPlanner`, `ByteSource`, `GitHubHttp.rangeBytes`, `MAX_PATCH_PERCENT`): it saved next to nothing without a patch.
+
 ## [0.10.0] - 2026-12-28
 
 ### Highlights

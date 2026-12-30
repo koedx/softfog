@@ -15,6 +15,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -69,7 +70,7 @@ class UpdaterTest {
 
     private val random = Random(5)
     private fun noise(n: Int) = ByteArray(n).also(random::nextBytes)
-    private val shared = noise(300_000)
+    private val shared = noise(1_300_000)
     private val code = noise(200_000)
     private val old = zip("lib.so" to shared, "classes.dex" to code)
     private val new = zip("lib.so" to shared, "classes.dex" to code.clone().also { c -> for (i in c.indices step 1000) c[i]++ }, "new.txt" to noise(500))
@@ -194,20 +195,34 @@ class UpdaterTest {
         assertTrue(requests.all { it.startsWith("patch ") })
     }
 
-    @Test fun `without a patch for the installed build the changed files are fetched`() {
+    @Test fun `without a patch for the installed build the whole APK is fetched`() {
         assertInstalled(install(release(patch(old, new), from = "0123456789abcdef")))
         assertTrue(requests.none { it.startsWith("patch") })
-        assertTrue("$requests", requests.sumOf { it.substringAfter(' ').toInt() } < new.size * 2 / 3)
+        assertEquals(listOf("new.apk ${new.size}"), requests)
     }
 
-    @Test fun `a patch that doesn't check out or apply gives way to the changed files`() {
+    @Test fun `a patch that doesn't check out or apply gives way to the whole APK`() {
         val good = patch(old, new)
         for ((p, sha) in listOf(good to "0".repeat(64), patch(old + 1, new) to null, noise(5000) to null, patch(old, new + 1) to null)) {
             requests.clear()
             assertInstalled(install(release(p, sha)))
-            assertEquals("patch ${p.size}", requests.first())
-            assertTrue("$requests", requests.any { it.startsWith("new.apk") })
+            assertEquals(listOf("patch ${p.size}", "new.apk ${new.size}"), requests)
         }
+    }
+
+    @Test fun `a whole download goes on where it stopped`() {
+        dropAfter = 400_000
+        assertInstalled(install(release(null)))
+        assertEquals("new.apk ${new.size}", requests.first())
+        assertEquals(2, requests.size)
+        assertTrue("$requests", requests.last().substringAfter(' ').toInt() < new.size)
+    }
+
+    @Test fun `a patch that saves less than 1 MB isn't used`() {
+        val patch = UpdatePatch("0123456789abcdef", 4_000_001, "0".repeat(64), "u")
+        val rel = release(null).copy(size = 5_000_000, patches = listOf(patch))
+        assertNull(rel.patchFrom("0123456789abcdef" + "0".repeat(48)))
+        assertEquals(patch.copy(size = 4_000_000), rel.copy(patches = listOf(patch.copy(size = 4_000_000))).patchFrom("0123456789abcdef" + "0".repeat(48)))
     }
 
     @Test fun `a missing patch file gives way too`() {
