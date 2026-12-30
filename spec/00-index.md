@@ -1,6 +1,6 @@
 # softfog — spec index
 
-Spec version: 0.10.0 · Revision date: 2026-12-28
+Spec version: 0.11.0 · Revision date: 2026-12-30
 
 The library's own version is `SoftFogCore.VERSION` (semantic) with `SoftFogCore.REVISION_DATE`; the line above is the spec's version. Each topic file states the **current design only** and is edited in place. History lives in `decisions/` and the closed log `decisions.md`. Anything not yet confirmed is marked UNVERIFIED where stated and listed in `status.md`.
 
@@ -9,7 +9,8 @@ The library's own version is `SoftFogCore.VERSION` (semantic) with `SoftFogCore.
 | `01-config.md` | Module layout, how apps include the library, `SoftFogConfig`, the busy hook |
 | `02-updates.md` | The updater: channels, finding a release, ordering, limits, install, notifications |
 | `03-about-licences.md` | About screen, hidden Developer options, licences screen, update banner |
-| `04-changelog.md` | The app's CHANGELOG.md, release notes, What's new sheet, About's changelog |
+| `04-changelog.md` | The app's release notes files or CHANGELOG.md, release notes, What's new sheet, the changelog screen |
+| `05-position.md` | Where a long list is scrolled to: readout, gauge and jump box |
 | `decisions/` | Decisions, one file each, never edited afterwards |
 | `decisions.md` | Closed log, D-001 to D-015 |
 | `status.md` | UNVERIFIED claims and open questions |
@@ -17,6 +18,7 @@ The library's own version is `SoftFogCore.VERSION` (semantic) with `SoftFogCore.
 Release conventions shared with apkdelta (tag formats, digests, promotion, version bumps): koedx/apkdelta `docs/design.md`, Release conventions.
 
 ## Versions
+- core 0.11.0 (2026-12-30): one notes file per release, the changelog screen as summaries with a position readout, breadcrumb and outline.
 - core 0.10.0 (2026-12-28): updates by apkdelta's release patches when there is one from the installed build.
 - core 0.9.0 (2026-12-19): optional silent installs through Shizuku (D-014); installers over adb can prepare the app first (D-015).
 - core 0.8.0 (2026-12-13): after an in-app update the app tries to reopen itself (install result to an activity, Display over other apps), with a pop-up "updated" notification as the fallback (D-013).

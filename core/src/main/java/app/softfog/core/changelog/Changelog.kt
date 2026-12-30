@@ -46,17 +46,36 @@ data class ReleaseNotes(val highlights: List<String>, val rest: String) {
     }
 }
 
-/** One version's section of a changelog: "Unreleased", or a version with its date. */
-data class ChangelogEntry(val name: String, val date: String?, val notes: ReleaseNotes) {
+/**
+ * One version's section of a changelog: "Unreleased", or a version with its date. [summary] is the
+ * paragraph right under its heading, the release in one line.
+ */
+data class ChangelogEntry(val name: String, val date: String?, val notes: ReleaseNotes, val summary: String? = null) {
     val unreleased: Boolean get() = name.equals("Unreleased", ignoreCase = true)
     /** "0.0.9 · 2026-12-06", "Unreleased". */
     val title: String get() = if (date != null) "$name · $date" else name
+    /** The release in one line: its [summary], else its first highlight, else the first line of its notes. */
+    val summaryLine: String? by lazy {
+        summary ?: notes.highlights.firstOrNull() ?: Markdown.blocks(notes.rest).firstNotNullOfOrNull {
+            when (it) { is MdBlock.Bullet -> it.text; is MdBlock.Paragraph -> it.text; is MdBlock.Heading -> null }
+        }
+    }
+    /** How many changes it lists; the highlights only count when they are all there is. */
+    val changes: Int by lazy { Markdown.blocks(notes.rest).count { it is MdBlock.Bullet && it.depth == 0 }.takeIf { it > 0 } ?: notes.highlights.size }
+    /** The full notes: the highlights, then the rest. */
+    fun blocks(): List<MdBlock> = notes.highlights.map { MdBlock.Bullet(0, it) } + Markdown.blocks(notes.rest)
+    /** Whether the full notes say more than [summaryLine]. */
+    val hasNotes: Boolean by lazy {
+        val b = blocks()
+        b.size > 1 || b.singleOrNull().let { it != null && summary != null }
+    }
 }
 
 /**
  * A changelog in the Keep a Changelog layout (keepachangelog.com): one `## [version] - date`
  * section per version, newest first, `## [Unreleased]` on top, an optional `### Highlights` list
- * first in each section. Text before the first section is the file's introduction and is skipped.
+ * first in each section. A paragraph right under a version's heading is its summary. Text before the
+ * first section is the file's introduction and is skipped.
  */
 data class Changelog(val entries: List<ChangelogEntry>) {
     /**
@@ -69,6 +88,7 @@ data class Changelog(val entries: List<ChangelogEntry>) {
     companion object {
         private val SECTION = Regex("^##\\s+(.*?)\\s*$")
         private val LINK_DEF = Regex("^\\s{0,3}\\[[^\\]]+]:\\s*\\S+.*$")
+        private val NOT_TEXT = Regex("^\\s*(#{1,6}\\s|[-*+]\\s|<!--)")
         private val TITLE = Regex("^\\[?([^\\]]+?)]?(?:\\s+[-–—]\\s+(\\d{4}-\\d{2}-\\d{2}))?$")
 
         fun parse(markdown: String): Changelog {
@@ -80,7 +100,8 @@ data class Changelog(val entries: List<ChangelogEntry>) {
                 val m = TITLE.matchEntire(t)
                 val name = m?.groupValues?.get(1)?.trim() ?: t
                 val date = m?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }
-                entries += ChangelogEntry(name, date, ReleaseNotes.parse(body.toString()))
+                val (summary, notes) = splitSummary(body.toString())
+                entries += ChangelogEntry(name, date, ReleaseNotes.parse(notes), summary)
                 body.clear()
             }
             for (line in markdown.replace("\r\n", "\n").lines()) {
@@ -91,6 +112,15 @@ data class Changelog(val entries: List<ChangelogEntry>) {
             }
             flush()
             return Changelog(entries)
+        }
+
+        /** The paragraph a section starts with (null when it starts with a heading or a list), and what follows it. */
+        private fun splitSummary(body: String): Pair<String?, String> {
+            val lines = body.trim().lines()
+            val first = lines.first()
+            if (first.isBlank() || NOT_TEXT.containsMatchIn(first)) return null to body
+            val end = lines.indexOfFirst { it.isBlank() || NOT_TEXT.containsMatchIn(it) }.let { if (it < 0) lines.size else it }
+            return lines.subList(0, end).joinToString(" ") { it.trim() } to lines.subList(end, lines.size).joinToString("\n").trim()
         }
     }
 }

@@ -6,6 +6,23 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-30
+
+The full changelog opens as one line per release, and says where you are in it
+
+### Highlights
+- Full changelog: every release in one line; tap one for its notes, or jump by version, number or percentage
+- Apps can keep one notes file per release instead of a growing Unreleased section
+
+### Added
+- Full changelog: a breadcrumb with the release series and dates, an `i/N · %` readout with a gauge on long changelogs, and an outline with a jump box behind both. It reopens where you left it while the app runs.
+- `tools/release_notes.py --dir changelog`: notes, checks, the newest version and a joined changelog from files named `X.Y.Z.md`. An app that moves to it passes the joined text as its bundled changelog and `--dir` in CI; apps with a `CHANGELOG.md` change nothing.
+- A paragraph right under a version's heading is its summary; without one the first highlight or change stands in.
+- `app.softfog.core.position`: `ListPosition`, `JumpTarget`, `PositionReadout`, `PositionGauge`, for apps' own long lists.
+
+### Changed
+- What's new in this version shows the summary first.
+
 ## [0.10.0] - 2026-12-28
 
 ### Highlights

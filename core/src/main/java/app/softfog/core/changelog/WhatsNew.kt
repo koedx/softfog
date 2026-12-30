@@ -122,6 +122,7 @@ fun WhatsNewPanel(onFullChangelog: () -> Unit, modifier: Modifier = Modifier) {
                         when {
                             entry == null -> "This version has no notes"
                             open -> entry.date?.let { "Released $it" } ?: "Changes since the last release"
+                            entry.summary != null -> Markdown.plain(entry.summary)
                             entry.notes.highlights.isNotEmpty() -> Markdown.plain(entry.notes.highlights.first()) +
                                 if (entry.notes.highlights.size > 1) " (+${entry.notes.highlights.size - 1} more)" else ""
                             else -> "Tap to show"
@@ -136,6 +137,7 @@ fun WhatsNewPanel(onFullChangelog: () -> Unit, modifier: Modifier = Modifier) {
             )
             AnimatedVisibility(open && entry != null) {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    entry?.summary?.let { Text(rememberMarkdownLine(it), style = MaterialTheme.typography.bodyMedium) }
                     entry?.notes?.highlights?.forEach { BulletLine(it) }
                     if (entry != null && entry.notes.rest.isNotBlank()) MarkdownText(entry.notes.rest, Modifier.padding(top = 4.dp))
                 }
@@ -143,7 +145,7 @@ fun WhatsNewPanel(onFullChangelog: () -> Unit, modifier: Modifier = Modifier) {
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text("Full changelog") },
-                supportingContent = { Text("Every version's changes, newest first") },
+                supportingContent = { Text("Every version in one line each, newest first; tap one for its notes") },
                 modifier = Modifier.clickable(onClick = onFullChangelog),
             )
         }
