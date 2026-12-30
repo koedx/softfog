@@ -60,16 +60,22 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier, style: TextSty
     val blocks = remember(markdown) { Markdown.blocks(markdown) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         blocks.forEachIndexed { i, b ->
-            when (b) {
-                is MdBlock.Heading -> Text(
-                    rememberMarkdownLine(b.text),
-                    style = if (b.level <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                    modifier = if (i > 0) Modifier.padding(top = 8.dp) else Modifier,
-                )
-                is MdBlock.Bullet -> BulletLine(b.text, b.depth, style)
-                is MdBlock.Paragraph -> Text(rememberMarkdownLine(b.text), style = style)
-            }
+            MarkdownBlock(b, if (b is MdBlock.Heading && i > 0) Modifier.padding(top = 8.dp) else Modifier, style)
         }
+    }
+}
+
+/** One block of [MarkdownText]. */
+@Composable
+internal fun MarkdownBlock(block: MdBlock, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium) {
+    when (block) {
+        is MdBlock.Heading -> Text(
+            rememberMarkdownLine(block.text),
+            style = if (block.level <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+            modifier = modifier,
+        )
+        is MdBlock.Bullet -> BulletLine(block.text, block.depth, style)
+        is MdBlock.Paragraph -> Text(rememberMarkdownLine(block.text), modifier, style = style)
     }
 }
 
