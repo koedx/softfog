@@ -1,7 +1,7 @@
 # softfog
 
-Shared Android core for SoftFog apps: the in-app updater (stable and dev channels, delta
-downloads checked against GitHub's SHA-256), the About screen and the open-source licences
+Shared Android core for SoftFog apps: the in-app updater (stable and dev channels, small
+patches or the whole APK, checked against GitHub's SHA-256), the About screen and the open-source licences
 screen. MIT licensed, copyright SoftFog Studios.
 
 - `core/`: the Android library (`app.softfog:core`, package `app.softfog.core`).
