@@ -34,13 +34,6 @@ class GitHubHttp(private val userAgent: String) {
         }
     }
 
-    /** Exactly [length] bytes from [start] of [url]; for the zip structure of a release asset. */
-    fun rangeBytes(url: String, start: Long, length: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream(length)
-        rangeBlocking(url, start, start + length) { b, n -> out.write(b, 0, n) }
-        return out.toByteArray().also { if (it.size != length) throw UpdateException("Short range answer") }
-    }
-
     /** Streams bytes [start, end) with ONE Range header; [sink] gets each chunk. Cancellable between chunks. */
     suspend fun range(url: String, start: Long, end: Long, sink: (ByteArray, Int) -> Unit) {
         val ctx = currentCoroutineContext()
