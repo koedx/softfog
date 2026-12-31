@@ -6,6 +6,17 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-31
+
+An update no longer says "cancelled" when Shizuku doesn't answer
+
+### Added
+- `Updater.silentProblem`: why Android asks although Shizuku was ready. Apps change nothing beyond the submodule pointer; one that words the updater's state itself should show it.
+
+### Fixed
+- When Shizuku's install helper didn't start in time, the update ended with "Update cancelled". It now waits up to 30 s, then goes on with Android's installer and says why.
+- The "update ready" notification opens Android's confirmation instead of the app.
+
 ## [0.11.0] - 2026-12-30
 
 The full changelog opens as one line per release, and says where you are in it

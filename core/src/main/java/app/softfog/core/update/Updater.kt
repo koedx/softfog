@@ -82,6 +82,17 @@ class Updater internal constructor(private val context: Context, private val con
 
     private var job: Job? = null
 
+    /** Installs without Android's confirmation; a test puts its own here. */
+    internal var silentInstaller: SilentInstaller = ShizukuInstall
+
+    private val _silentProblem = MutableStateFlow<String?>(null)
+
+    /**
+     * Why the current or last install didn't go through Shizuku although it was ready, so Android
+     * asks after all; null when that didn't happen. Cleared when the next install starts.
+     */
+    val silentProblem: StateFlow<String?> = _silentProblem.asStateFlow()
+
     /** Install sessions this process created; the leftover cleanup never touches them. */
     private val ownSessions: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
@@ -197,7 +208,7 @@ class Updater internal constructor(private val context: Context, private val con
     fun setShizuku(on: Boolean) = scope.launch { store.update { it.copy(shizuku = on) } }
 
     /** Shizuku's state now: installed, running, allowed (D-014). Cheap; call when a screen shows it. */
-    fun shizukuStatus(): ShizukuStatus = ShizukuInstall.status(context)
+    fun shizukuStatus(): ShizukuStatus = silentInstaller.status(context)
 
     /** Asks Shizuku for its permission; Shizuku shows its own dialog. True once allowed. */
     suspend fun requestShizuku(): Boolean = ShizukuInstall.requestPermission()
@@ -216,6 +227,8 @@ class Updater internal constructor(private val context: Context, private val con
     internal fun confirmation(intent: Intent) {
         confirmIntent = intent
         notifier.confirmation(intent)
+        // The notification went up at the commit, before Android sent this screen: point it here now.
+        if (_state.value == UpdateState.Installing) notifier.show(UpdateState.Installing)
     }
 
     @Volatile private var confirmIntent: Intent? = null
@@ -310,10 +323,14 @@ class Updater internal constructor(private val context: Context, private val con
     private suspend fun doInstall(rel: UpdateRelease) {
         cleanup.join()
         installing = true
+        _silentProblem.value = null
+        confirmIntent = null
+        notifier.confirmation(null)
         UpdateLog.i("Install of ${rel.tag} (${rel.size} bytes) requested")
         // Silent install (D-014): only when the user turned it on and Shizuku is running and allowed.
-        val silent = store.current().shizuku && ShizukuInstall.status(context) == ShizukuStatus.Ready
-        if (store.current().shizuku && !silent) UpdateLog.i("Silent install is on but ${ShizukuInstall.status(context).text}; using Android's installer")
+        val shizuku = silentInstaller.status(context)
+        val silent = store.current().shizuku && shizuku == ShizukuStatus.Ready
+        if (store.current().shizuku && !silent) UpdateLog.i("Silent install is on but ${shizuku.text}; using Android's installer")
         if (!silent && !canInstall()) {
             // Remembered so the update can continue after the user turns the permission on, even if
             // Android stops the app while they do (D-011).
@@ -351,7 +368,7 @@ class Updater internal constructor(private val context: Context, private val con
                         if (installSilently(file, way, rel)) return
                         // Shizuku couldn't be reached: the verified file goes to Android's installer instead.
                         if (!canInstall()) {
-                            abandoned("Shizuku couldn't be reached and Android's install permission is off; nothing was installed.")
+                            abandoned("${_silentProblem.value}, and Android's install permission is off; nothing was installed.")
                             return
                         }
                         val id = stageFromFile(file, rel)
@@ -439,6 +456,7 @@ class Updater internal constructor(private val context: Context, private val con
     }
 
     private fun abandoned(message: String) {
+        UpdateLog.i("Update ended: $message")
         UpdatedReceiver.clearPending(context)
         if (prepared) { prepared = false; runCatching { config.busy.installAbandoned() } }
         _state.value = UpdateState.Failed(message)
@@ -549,10 +567,11 @@ class Updater internal constructor(private val context: Context, private val con
         val reopen = if (SoftFog.onScreen) SoftFog.launchIntent(context)?.component else null
         UpdateLog.i("Installing silently through Shizuku" + if (reopen != null) "; it reopens the app afterwards" else "")
         val answer = try {
-            ShizukuInstall.install(context, file, context.packageName, reopen)
+            silentInstaller.install(context, file, context.packageName, reopen)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            UpdateLog.w("Shizuku's install service couldn't be reached; using Android's installer", e)
+            _silentProblem.value = (e as? ShizukuUnreachable)?.message ?: "Shizuku couldn't be reached (${e.message ?: e.javaClass.simpleName})"
+            UpdateLog.w("${_silentProblem.value}; using Android's installer", e)
             UpdatedReceiver.clearPending(context)
             return false
         }

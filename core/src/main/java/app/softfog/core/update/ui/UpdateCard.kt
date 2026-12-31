@@ -140,6 +140,8 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                     )
                 }
                 UpdateState.Installing -> {
+                    val problem by updater.silentProblem.collectAsStateWithLifecycle()
+                    problem?.let { Text("$it, so Android asks this time.", style = MaterialTheme.typography.bodySmall) }
                     Text("Waiting for Android's confirmation. Allow the update when it asks; the app then restarts.", style = MaterialTheme.typography.bodySmall)
                     Text("No confirmation screen? Open it again, or Cancel.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = { updater.reopenConfirmation() }) { Text("Open the confirmation") }

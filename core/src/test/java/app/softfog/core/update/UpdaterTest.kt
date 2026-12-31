@@ -1,6 +1,8 @@
 package app.softfog.core.update
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.Context
 import android.content.IntentSender
 import android.content.pm.PackageInstaller
 import android.os.Environment
@@ -151,8 +153,7 @@ class UpdaterTest {
         return SoftFog.updater
     }
 
-    private fun install(rel: UpdateRelease): UpdateState {
-        val u = updater()
+    private fun install(rel: UpdateRelease, u: Updater = updater()): UpdateState {
         val notes = CopyOnWriteArrayList<String>()
         u.install(rel)
         val end = System.nanoTime() + 60_000_000_000
@@ -165,6 +166,33 @@ class UpdaterTest {
         assertEquals("the text goes back", notes.distinct(), notes)
         assertTrue("the patch file stays in the cache", app.cacheDir.list()!!.none { "patch" in it })
         return u.state.value
+    }
+
+    /** Shizuku is ready, but its install service never answers (seen on an Android 14 phone). */
+    private object SilentShizuku : SilentInstaller {
+        override fun status(context: Context) = ShizukuStatus.Ready
+        override suspend fun install(context: Context, apk: File, installer: String, reopen: ComponentName?): String {
+            ShizukuInstall.connect(200) { }
+            return "Success"
+        }
+    }
+
+    @Test fun `an install service that never answers is no cancel, Android's installer takes over`() {
+        val u = updater()
+        u.silentInstaller = SilentShizuku
+        runBlocking { u.setShizuku(true).join() }
+        assertInstalled(install(release(patch(old, new)), u))
+        assertEquals("Shizuku's install helper didn't start within 0 s", u.silentProblem.value)
+        assertTrue("the staged APK is deleted", app.cacheDir.list()!!.none { it == "softfog-update.apk" })
+    }
+
+    @Test fun `without the install permission either, the failure says why`() {
+        val u = updater()
+        u.silentInstaller = SilentShizuku
+        runBlocking { u.setShizuku(true).join() }
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(false)
+        val s = install(release(patch(old, new)), u)
+        assertTrue("$s", s is UpdateState.Failed && "helper didn't start" in s.message && "cancelled" !in s.message)
     }
 
     private fun assertInstalled(state: UpdateState) {
