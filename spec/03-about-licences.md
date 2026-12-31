@@ -15,6 +15,9 @@ Links open in the browser; with no app to open them, the link is copied instead 
 ### Copy device info
 Puts on the clipboard: app name, version, revision date, build run, commit, package, update channel, core version; the installed APK's native ABIs, size and update file pattern; manufacturer, model, device, hardware; Android version, API level, security patch; ABIs; total and available memory, low-RAM flag; free app storage; the time copied (UTC). Android 13+ shows its own clipboard confirmation; older versions get a snackbar.
 
+## Version label (`VersionLabel(onOpenAbout)`)
+The version line for an app's main UI (`version.hud`): one line, never cut, a tap opens About (`decisions/20261231T0940Z-version-label.md`). The app keeps its menu entry for About, since nothing shows that the label can be tapped.
+
 ## Developer options (D-003)
 - Hidden by default so typical users never see a dev channel.
 - Shown by tapping the version block 7 times, taps at most 3 s apart; from the 4th tap a snackbar counts down ("3 more taps to show developer options"), as Android's "Build number" does. Once shown: "Developer options are already shown".

@@ -6,6 +6,13 @@ commit by submodule, so each section names what an app must change to move to it
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-31
+
+The version line opens About, the same way in every app
+
+### Added
+- `VersionLabel(onOpenAbout)`: the version line for the app's main UI; a tap opens About. An app that shows `version.hud` itself replaces that text with it and keeps its menu entry for About; nothing breaks without that.
+
 ## [0.11.1] - 2026-12-31
 
 An update no longer says "cancelled" when Shizuku doesn't answer

@@ -1,6 +1,6 @@
 # softfog — spec index
 
-Spec version: 0.11.1 · Revision date: 2026-12-31
+Spec version: 0.12.0 · Revision date: 2026-12-31
 
 The library's own version is `SoftFogCore.VERSION` (semantic) with `SoftFogCore.REVISION_DATE`; the line above is the spec's version. Each topic file states the **current design only** and is edited in place. History lives in `decisions/` and the closed log `decisions.md`. Anything not yet confirmed is marked UNVERIFIED where stated and listed in `status.md`.
 
@@ -18,6 +18,7 @@ The library's own version is `SoftFogCore.VERSION` (semantic) with `SoftFogCore.
 Release conventions shared with apkdelta (tag formats, digests, promotion, version bumps): koedx/apkdelta `docs/design.md`, Release conventions.
 
 ## Versions
+- core 0.12.0 (2026-12-31): `VersionLabel`, the version line that opens About.
 - core 0.11.1 (2026-12-31): a Shizuku helper that doesn't answer falls back to Android's installer instead of reading as a cancel.
 - core 0.11.0 (2026-12-30): one notes file per release, the changelog screen as summaries with a position readout, breadcrumb and outline.
 - core 0.10.0 (2026-12-28): updates by apkdelta's release patches when there is one from the installed build.

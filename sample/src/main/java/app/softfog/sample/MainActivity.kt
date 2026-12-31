@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import app.softfog.core.SoftFog
 import app.softfog.core.about.AboutScreen
 import app.softfog.core.about.LicensesScreen
+import app.softfog.core.about.VersionLabel
 import app.softfog.core.update.ui.UpdateBanner
 
 class MainActivity : ComponentActivity() {
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
                     else -> Column(Modifier.padding(24.dp)) {
                         UpdateBanner(onOpen = { screen = "about" })
                         Button(onClick = { screen = "about" }) { Text("About") }
+                        VersionLabel(onOpenAbout = { screen = "about" })
                     }
                 }
             }
