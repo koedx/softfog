@@ -7,7 +7,7 @@ Apps that include core and the version each pins. A core release is done when ev
 
 | App | Pins | Updates by | Note |
 |---|---|---|---|
-| amvc | core 0.10.0 (`bbad754`) | Dependabot | moved by hand 2026-12-28 UTC, with a changelog line |
+| amvc | core 0.12.0 (`4ee3c0f`) | Dependabot | moved by hand 2026-12-31 UTC, with a changelog line |
 | tbdm | core 0.8.0 (`1db31e0`) | Dependabot | moved by hand 2026-12-13 for the reopen line in its self-check (tbdm D-117) |
 
 ## UNVERIFIED claims
